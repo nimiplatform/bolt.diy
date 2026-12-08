@@ -61,3 +61,11 @@ playwright-report
 test-results
 test-results.json
 test-results-summary.txt
+
+.nimi/local/
+!NIMI_APP.md
+!NIMI_APP.zh.md
+!AGENTS.md
+!.agents/**/*.md
+dist-electron/
+dist-web/

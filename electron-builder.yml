@@ -5,13 +5,15 @@ directories:
   output: dist
 files:
   - build/**/*
+  - dist-electron/**/*
   - package.json
   - node_modules/**/*
   - icons/**
   - electron-update.yml
 extraMetadata:
-  main: build/electron/main/index.mjs
+  main: dist-electron/main.js
 asarUnpack:
+  - "**/*.node"
   - resources/**
   - build/client/**/*
   - build/server/**/*

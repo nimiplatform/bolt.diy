@@ -7,7 +7,7 @@ const packageEntry = fileURLToPath(import.meta.resolve('ripgrep'));
 const wasmModulePath = join(dirname(packageEntry), '_rg.wasm.mjs');
 const { getCompressedBytes } = await import(pathToFileURL(wasmModulePath).href);
 const wasmBytes = brotliDecompressSync(getCompressedBytes());
-const outputPath = fileURLToPath(new URL('../public/rg.wasm', import.meta.url));
+const outputPath = fileURLToPath(new URL('../app/lib/runtime/rg.wasm', import.meta.url));
 
 await mkdir(dirname(outputPath), { recursive: true });
 await writeFile(outputPath, wasmBytes);
