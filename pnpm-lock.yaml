@@ -5,10 +5,10 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@nimiplatform/sdk': file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz
-  '@nimiplatform/app-shell': file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-shell-0.24.0-rc.32.tgz
-  '@nimiplatform/sdk-adapter-vercel-ai': file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz
-  '@nimiplatform/app-tools': file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-tools-0.16.0-rc.37.tgz
+  '@nimiplatform/sdk': file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz
+  '@nimiplatform/app-shell': file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-shell-0.24.0-rc.32.tgz
+  '@nimiplatform/sdk-adapter-vercel-ai': file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz
+  '@nimiplatform/app-tools': file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-tools-0.16.0-rc.37.tgz
   '@typescript-eslint/utils': ^8.0.0-alpha.30
   app-builder-lib: ^26.15.3
   bn.js@^4: ^4.12.3
@@ -124,14 +124,14 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(nanostores@1.5.5)(react@19.3.1)
       '@nimiplatform/app-shell':
-        specifier: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-shell-0.24.0-rc.32.tgz
-        version: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-shell-0.24.0-rc.32.tgz(@grpc/grpc-js@1.14.7)
+        specifier: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-shell-0.24.0-rc.32.tgz
+        version: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-shell-0.24.0-rc.32.tgz(@grpc/grpc-js@1.14.7)
       '@nimiplatform/sdk':
-        specifier: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz
-        version: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)
+        specifier: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz
+        version: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)
       '@nimiplatform/sdk-adapter-vercel-ai':
-        specifier: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz
-        version: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))
+        specifier: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz
+        version: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))
       '@octokit/rest':
         specifier: ^22.0.1
         version: 22.0.1
@@ -338,8 +338,8 @@ importers:
         specifier: ^1.2.2
         version: 1.2.2
       '@nimiplatform/app-tools':
-        specifier: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-tools-0.16.0-rc.37.tgz
-        version: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-tools-0.16.0-rc.37.tgz(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))
+        specifier: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-tools-0.16.0-rc.37.tgz
+        version: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-tools-0.16.0-rc.37.tgz(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))
       '@nimiplatform/nimi-coding':
         specifier: 0.7.1
         version: 0.7.1
@@ -1368,8 +1368,8 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
 
-  '@nimiplatform/app-shell@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-shell-0.24.0-rc.32.tgz':
-    resolution: {integrity: sha512-KjLrE9IfCqtkDK6WD2zAW2vVrGXNx0acq1lFk+DhpoXAIriu2WNM8oc8D9unsdrDvY5QxrD9i5Hm2ZiREBMOkQ==, tarball: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-shell-0.24.0-rc.32.tgz}
+  '@nimiplatform/app-shell@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-shell-0.24.0-rc.32.tgz':
+    resolution: {integrity: sha512-t1jIyW/Yu6arQdjm9/BDjh823qURoXcRj+TTqsPVK0ZpoZOLzpWFBs0UwPk7qef32JPCUT9F6+otKHYuGZ2d4g==, tarball: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-shell-0.24.0-rc.32.tgz}
     version: 0.24.0-rc.32
     peerDependencies:
       '@capacitor/app': ^8.0.0
@@ -1383,8 +1383,8 @@ packages:
       '@capacitor/core':
         optional: true
 
-  '@nimiplatform/app-tools@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-tools-0.16.0-rc.37.tgz':
-    resolution: {integrity: sha512-5H6tVy7n3gt4puMBIYyf3sySEv1Kvmw4Zwa1sA6tKmKbkG72A53w9R5e9jejsEW53PfVK3dy8MnzUQQ7W4B3Mw==, tarball: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-tools-0.16.0-rc.37.tgz}
+  '@nimiplatform/app-tools@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-tools-0.16.0-rc.37.tgz':
+    resolution: {integrity: sha512-Q+0vis/KYzk3KRfq6Wh89Bc31oNoHnOPyZBCBYGQXeQ+oCffQkIIPJAp1ovJFKyINbTMg7xTq6OTny7yqvZdEA==, tarball: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-tools-0.16.0-rc.37.tgz}
     version: 0.16.0-rc.37
     engines: {node: '>=24.22.3 <25.0.0'}
     hasBin: true
@@ -1399,16 +1399,16 @@ packages:
     engines: {node: '>=24.0.0', pnpm: '>=10.0.0'}
     hasBin: true
 
-  '@nimiplatform/sdk-adapter-vercel-ai@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz':
-    resolution: {integrity: sha512-oRvLpczvj3tYMQ5JzgDMfOTrA+gV1k7FlrQhTSkrgxzk1NJz1ufZz435f978QedWoGvTEgjPP8xHUVtr1bLifQ==, tarball: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz}
+  '@nimiplatform/sdk-adapter-vercel-ai@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz':
+    resolution: {integrity: sha512-oRvLpczvj3tYMQ5JzgDMfOTrA+gV1k7FlrQhTSkrgxzk1NJz1ufZz435f978QedWoGvTEgjPP8xHUVtr1bLifQ==, tarball: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz}
     version: 0.8.0-rc.9
     peerDependencies:
       '@ai-sdk/provider': ^4.0.0
       '@nimiplatform/sdk': ^0.24.0-rc.20
       ai: ^7.0.0
 
-  '@nimiplatform/sdk@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz':
-    resolution: {integrity: sha512-DsmB3Ll9WBy2/1KVjjP62QnuToB8DzbXY7VPuliKPz8e5VUlDMmXJEUasAXfG3e87w2rP0HBeoO5lZ3mLcdUTQ==, tarball: file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz}
+  '@nimiplatform/sdk@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz':
+    resolution: {integrity: sha512-DsmB3Ll9WBy2/1KVjjP62QnuToB8DzbXY7VPuliKPz8e5VUlDMmXJEUasAXfG3e87w2rP0HBeoO5lZ3mLcdUTQ==, tarball: file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz}
     version: 0.24.0-rc.20
     peerDependencies:
       '@grpc/grpc-js': ^1.14.4
@@ -7461,13 +7461,13 @@ snapshots:
       '@tybys/wasm-util': 0.10.4
     optional: true
 
-  '@nimiplatform/app-shell@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-shell-0.24.0-rc.32.tgz(@grpc/grpc-js@1.14.7)':
+  '@nimiplatform/app-shell@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-shell-0.24.0-rc.32.tgz(@grpc/grpc-js@1.14.7)':
     dependencies:
-      '@nimiplatform/sdk': file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)
+      '@nimiplatform/sdk': file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)
     transitivePeerDependencies:
       - '@grpc/grpc-js'
 
-  '@nimiplatform/app-tools@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-app-tools-0.16.0-rc.37.tgz(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))':
+  '@nimiplatform/app-tools@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-app-tools-0.16.0-rc.37.tgz(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))':
     dependencies:
       '@napi-rs/image': 1.16.0
       pngjs: 7.0.0
@@ -7482,13 +7482,13 @@ snapshots:
       typescript: 5.9.3
       yaml: 2.9.1
 
-  '@nimiplatform/sdk-adapter-vercel-ai@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))':
+  '@nimiplatform/sdk-adapter-vercel-ai@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-adapter-vercel-ai-0.8.0-rc.9.tgz(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))':
     dependencies:
       '@ai-sdk/provider': 4.0.39
-      '@nimiplatform/sdk': file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)
+      '@nimiplatform/sdk': file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)
       ai: 7.0.176(zod@4.6.7)
 
-  '@nimiplatform/sdk@file:../../.local/nimi-packages/dev-e5aab10a5/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)':
+  '@nimiplatform/sdk@file:../../.local/nimi-packages/dev-5bda8a571/nimiplatform-sdk-0.24.0-rc.20.tgz(@grpc/grpc-js@1.14.7)':
     dependencies:
       '@protobuf-ts/runtime': 2.11.1
     optionalDependencies:
