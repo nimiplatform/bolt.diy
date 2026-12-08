@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai';
 import { migrateLegacyMessages } from './messageMigration';
 import type { Snapshot } from './types'; // Import Snapshot type
 import type { ChatHistoryItem } from './useChatHistory';
+import { resolveNimiDatabaseName } from '~/lib/nimi/storage-scope';
 import { createScopedLogger } from '~/utils/logger';
 
 export interface IChatMetadata {
@@ -19,11 +20,17 @@ export async function openDatabase(): Promise<IDBDatabase | undefined> {
     return undefined;
   }
 
+  const dbName = resolveNimiDatabaseName('boltHistory');
+
+  if (!dbName) {
+    return undefined;
+  }
+
   try {
-    return await openChatDatabase(2).catch((error: DOMException) => {
+    return await openChatDatabase(dbName, 2).catch((error: DOMException) => {
       if (error?.name === 'VersionError') {
         // A newer compatible database already exists. Open it at its current version.
-        return openChatDatabase();
+        return openChatDatabase(dbName);
       }
 
       throw error;
@@ -35,9 +42,9 @@ export async function openDatabase(): Promise<IDBDatabase | undefined> {
   }
 }
 
-function openChatDatabase(version?: number): Promise<IDBDatabase> {
+function openChatDatabase(dbName: string, version?: number): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = version === undefined ? indexedDB.open('boltHistory') : indexedDB.open('boltHistory', version);
+    const request = version === undefined ? indexedDB.open(dbName) : indexedDB.open(dbName, version);
 
     request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
       const db = (event.target as IDBOpenDBRequest).result;

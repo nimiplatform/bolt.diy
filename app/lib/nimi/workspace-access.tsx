@@ -8,6 +8,12 @@ import {
   type NimiShellSlotState,
 } from '@nimiplatform/app-shell';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  clearNimiStorageAccount,
+  enterNimiStorageAccount,
+  isHostedWebCarrier,
+  readSignedInAccountId,
+} from '~/lib/nimi/storage-scope';
 
 type ModelState = 'checking' | 'unconfigured' | 'unavailable' | 'ready';
 type Access = { connected: boolean; state: ModelState; openModels: () => void; zh: boolean };
@@ -62,8 +68,16 @@ export async function getActiveNimiScope(): Promise<NimiAppScope> {
   return scope;
 }
 
-export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
+export function BoltRuntimeBoundary({
+  children,
+  onAccountSwitchReload,
+}: {
+  children: ReactNode;
+  onAccountSwitchReload?: () => void;
+}) {
   const shellRef = useRef<NimiShellElement | null>(null);
+  const reloadRef = useRef(onAccountSwitchReload);
+  reloadRef.current = onAccountSwitchReload;
 
   const [shell, setShell] = useState<NimiShellElement | null>(() => {
     const existing = getNimiShell();
@@ -72,6 +86,7 @@ export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
 
   const [scope, setScope] = useState<NimiAppScope | null>(() => readActiveScope(shell));
   const [locale, setLocale] = useState<NimiShellLocale>(() => shell?.locale ?? detectDefaultLocale());
+  const [workspaceReady, setWorkspaceReady] = useState(false);
 
   const [slotState, setSlotState] = useState<NimiShellSlotState | null>(
     () => shell?.getSlotState(MAIN_SLOT_ID) ?? null,
@@ -90,6 +105,31 @@ export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
       setLocale(current.locale);
       setScope(readActiveScope(current));
       setSlotState(current.getSlotState(MAIN_SLOT_ID));
+
+      const identity = current.snapshot.identity;
+      const hostedWeb = isHostedWebCarrier(current);
+      const accountId = readSignedInAccountId(current);
+
+      if (identity.status === 'signed-in' && (!hostedWeb || accountId !== null)) {
+        const admitted = enterNimiStorageAccount(accountId);
+
+        if (!admitted) {
+          setWorkspaceReady(false);
+
+          if (reloadRef.current) {
+            reloadRef.current();
+          } else if (typeof window !== 'undefined') {
+            window.location.reload();
+          }
+
+          return;
+        }
+
+        setWorkspaceReady(true);
+      } else {
+        clearNimiStorageAccount(identity.status === 'signed-out' || identity.status === 'unavailable');
+        setWorkspaceReady(false);
+      }
     };
 
     const onReady = (event: NimiShellEvents['nimi:ready']) => {
@@ -104,6 +144,10 @@ export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
       if (attachedShell) {
         syncFromShell(attachedShell);
       }
+    };
+    const onRevoked = () => {
+      clearNimiStorageAccount(true);
+      setWorkspaceReady(false);
     };
     const onSlotChange = (event: NimiShellEvents['nimi:slot-change']) => {
       if (event.detail.slotId === MAIN_SLOT_ID) {
@@ -122,6 +166,7 @@ export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
       current.addEventListener('nimi:ready', onReady);
       current.addEventListener('nimi:scope-change', onScopeChange);
       current.addEventListener('nimi:state-change', onStateChange);
+      current.addEventListener('nimi:revoked', onRevoked);
       current.addEventListener('nimi:slot-change', onSlotChange);
     };
 
@@ -144,6 +189,7 @@ export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
         attachedShell.removeEventListener('nimi:ready', onReady);
         attachedShell.removeEventListener('nimi:scope-change', onScopeChange);
         attachedShell.removeEventListener('nimi:state-change', onStateChange);
+        attachedShell.removeEventListener('nimi:revoked', onRevoked);
         attachedShell.removeEventListener('nimi:slot-change', onSlotChange);
       }
     };
@@ -189,6 +235,8 @@ export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
   const state = connected ? resolveModelState(slotState, checkedScope === scope) : 'checking';
 
   return (
-    <BoltAccess.Provider value={{ connected, state, openModels, zh: locale === 'zh' }}>{children}</BoltAccess.Provider>
+    <BoltAccess.Provider value={{ connected, state, openModels, zh: locale === 'zh' }}>
+      {workspaceReady ? children : null}
+    </BoltAccess.Provider>
   );
 }

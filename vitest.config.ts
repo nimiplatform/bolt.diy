@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
  */
 const DOM_TESTS = [
   // React rendering
+  'app/lib/nimi/storage-scope.spec.tsx',
   'app/nimi-web/workbench.spec.tsx',
   'app/routes.spec.tsx',
   'app/components/chat/Artifact.spec.tsx',

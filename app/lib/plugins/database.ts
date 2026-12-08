@@ -1,3 +1,5 @@
+import { resolveNimiDatabaseName } from '~/lib/nimi/storage-scope';
+
 const DATABASE_NAME = 'boltPlugins';
 const DATABASE_VERSION = 1;
 
@@ -29,15 +31,23 @@ export type PluginLog = {
 };
 
 let openRequest: Promise<IDBDatabase> | undefined;
+let openDatabaseName: string | undefined;
 
 function openDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
     return Promise.reject(new Error('Plugin storage is not available in this browser.'));
   }
 
-  if (!openRequest) {
+  const dbName = resolveNimiDatabaseName(DATABASE_NAME);
+
+  if (!dbName) {
+    return Promise.reject(new Error('Plugin storage is unavailable until signed in.'));
+  }
+
+  if (!openRequest || openDatabaseName !== dbName) {
+    openDatabaseName = dbName;
     openRequest = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+      const request = indexedDB.open(dbName, DATABASE_VERSION);
 
       request.onupgradeneeded = () => {
         const database = request.result;

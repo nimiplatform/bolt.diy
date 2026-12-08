@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { resolveNimiDatabaseName } from '~/lib/nimi/storage-scope';
 
 /**
  * Hook to initialize and provide access to the IndexedDB database
@@ -13,7 +14,16 @@ export function useIndexedDB() {
       try {
         setIsLoading(true);
 
-        const request = indexedDB.open('boltDB', 1);
+        const dbName = resolveNimiDatabaseName('boltDB');
+
+        if (!dbName) {
+          setDb(null);
+          setIsLoading(false);
+
+          return;
+        }
+
+        const request = indexedDB.open(dbName, 1);
 
         request.onupgradeneeded = (event) => {
           const db = (event.target as IDBOpenDBRequest).result;
