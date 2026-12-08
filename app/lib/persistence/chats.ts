@@ -1,9 +1,17 @@
 /**
- * Functions for managing chat data in IndexedDB
+ * Functions for managing chat data in IndexedDB or Nimi-mediated storage
  */
 
 import type { UIMessage } from 'ai';
-import type { IChatMetadata } from './db'; // Import IChatMetadata
+import {
+  deleteAllNimiChatsAndSnapshots,
+  deleteById,
+  getAllRaw,
+  getMessagesByIdRaw,
+  setMessages,
+  type IChatMetadata,
+} from './db';
+import { isNimiMode, isNimiStorageDatabase } from '~/lib/nimi/storage-scope';
 
 export interface Chat {
   id: string;
@@ -14,12 +22,20 @@ export interface Chat {
   metadata?: IChatMetadata;
 }
 
+function usesNimiPersistence(db: IDBDatabase | undefined): boolean {
+  return isNimiMode() || isNimiStorageDatabase(db);
+}
+
 /**
  * Get all chats from the database
- * @param db The IndexedDB database instance
+ * @param db The database instance
  * @returns A promise that resolves to an array of chats
  */
 export async function getAllChats(db: IDBDatabase): Promise<Chat[]> {
+  if (usesNimiPersistence(db)) {
+    return getAllRaw(db);
+  }
+
   console.log(`getAllChats: Using database '${db.name}', version ${db.version}`);
 
   return new Promise((resolve, reject) => {
@@ -47,11 +63,17 @@ export async function getAllChats(db: IDBDatabase): Promise<Chat[]> {
 
 /**
  * Get a chat by ID
- * @param db The IndexedDB database instance
+ * @param db The database instance
  * @param id The ID of the chat to get
  * @returns A promise that resolves to the chat or null if not found
  */
 export async function getChatById(db: IDBDatabase, id: string): Promise<Chat | null> {
+  if (usesNimiPersistence(db)) {
+    const chat = await getMessagesByIdRaw(db, id);
+
+    return chat ?? null;
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(['chats'], 'readonly');
     const store = transaction.objectStore('chats');
@@ -69,12 +91,26 @@ export async function getChatById(db: IDBDatabase, id: string): Promise<Chat | n
 
 /**
  * Save a chat to the database
- * @param db The IndexedDB database instance
+ * @param db The database instance
  * @param chat The chat to save
  * @returns A promise that resolves when the chat is saved
  */
 export async function saveChat(db: IDBDatabase, chat: Chat): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (usesNimiPersistence(db)) {
+    await setMessages(
+      db,
+      chat.id,
+      chat.messages,
+      chat.urlId ?? undefined,
+      chat.description,
+      chat.timestamp,
+      chat.metadata ?? undefined,
+    );
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(['chats'], 'readwrite');
     const store = transaction.objectStore('chats');
     const request = store.put(chat);
@@ -91,12 +127,18 @@ export async function saveChat(db: IDBDatabase, chat: Chat): Promise<void> {
 
 /**
  * Delete a chat by ID
- * @param db The IndexedDB database instance
+ * @param db The database instance
  * @param id The ID of the chat to delete
  * @returns A promise that resolves when the chat is deleted
  */
 export async function deleteChat(db: IDBDatabase, id: string): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (usesNimiPersistence(db)) {
+    await deleteById(db, id);
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(['chats'], 'readwrite');
     const store = transaction.objectStore('chats');
     const request = store.delete(id);
@@ -113,11 +155,17 @@ export async function deleteChat(db: IDBDatabase, id: string): Promise<void> {
 
 /**
  * Delete all chats
- * @param db The IndexedDB database instance
+ * @param db The database instance
  * @returns A promise that resolves when all chats are deleted
  */
 export async function deleteAllChats(db: IDBDatabase): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (usesNimiPersistence(db)) {
+    await deleteAllNimiChatsAndSnapshots(db);
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(['chats'], 'readwrite');
     const store = transaction.objectStore('chats');
     const request = store.clear();

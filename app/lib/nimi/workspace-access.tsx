@@ -8,12 +8,8 @@ import {
   type NimiShellSlotState,
 } from '@nimiplatform/app-shell';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  clearNimiStorageAccount,
-  enterNimiStorageAccount,
-  isHostedWebCarrier,
-  readSignedInAccountId,
-} from '~/lib/nimi/storage-scope';
+import { bindNimiStorageScope, canAdmitNimiIdentity, clearNimiStorageScope } from '~/lib/nimi/storage-scope';
+import { invalidateChatCache } from '~/lib/persistence/chatCache';
 
 type ModelState = 'checking' | 'unconfigured' | 'unavailable' | 'ready';
 type Access = { connected: boolean; state: ModelState; openModels: () => void; zh: boolean };
@@ -29,7 +25,7 @@ function detectDefaultLocale(): NimiShellLocale {
 }
 
 function readActiveScope(shell: NimiShellElement | null): NimiAppScope | null {
-  const scope = shell?.scope ?? null;
+  const scope = shell?.scope ?? (shell?.snapshot.runtime.status === 'connected' ? shell.snapshot.runtime.scope : null);
 
   if (!scope || scope.signal.aborted) {
     return null;
@@ -99,35 +95,59 @@ export function BoltRuntimeBoundary({
 
     let attachedShell: NimiShellElement | null = null;
 
+    const triggerAccountSwitchReload = () => {
+      clearNimiStorageScope(true);
+      invalidateChatCache();
+      setWorkspaceReady(false);
+
+      if (reloadRef.current) {
+        reloadRef.current();
+      } else if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+    };
+
     const syncFromShell = (current: NimiShellElement) => {
       shellRef.current = current;
       setShell(current);
       setLocale(current.locale);
-      setScope(readActiveScope(current));
+
+      const activeScope = readActiveScope(current);
+      setScope(activeScope);
       setSlotState(current.getSlotState(MAIN_SLOT_ID));
 
       const identity = current.snapshot.identity;
-      const hostedWeb = isHostedWebCarrier(current);
-      const accountId = readSignedInAccountId(current);
 
-      if (identity.status === 'signed-in' && (!hostedWeb || accountId !== null)) {
-        const admitted = enterNimiStorageAccount(accountId);
+      if (identity.status === 'signed-in') {
+        if (!canAdmitNimiIdentity(identity.viewKey)) {
+          triggerAccountSwitchReload();
+
+          return;
+        }
+
+        if (!activeScope) {
+          clearNimiStorageScope(false);
+
+          return;
+        }
+
+        const admitted = bindNimiStorageScope(activeScope, identity.viewKey);
 
         if (!admitted) {
-          setWorkspaceReady(false);
-
-          if (reloadRef.current) {
-            reloadRef.current();
-          } else if (typeof window !== 'undefined') {
-            window.location.reload();
-          }
+          triggerAccountSwitchReload();
 
           return;
         }
 
         setWorkspaceReady(true);
       } else {
-        clearNimiStorageAccount(identity.status === 'signed-out' || identity.status === 'unavailable');
+        const shouldRetire = identity.status === 'signed-out' || identity.status === 'unavailable';
+        clearNimiStorageScope(shouldRetire);
+
+        if (shouldRetire) {
+          invalidateChatCache();
+        }
+
         setWorkspaceReady(false);
       }
     };
@@ -145,8 +165,14 @@ export function BoltRuntimeBoundary({
         syncFromShell(attachedShell);
       }
     };
+    const onDisconnected = () => {
+      if (attachedShell) {
+        syncFromShell(attachedShell);
+      }
+    };
     const onRevoked = () => {
-      clearNimiStorageAccount(true);
+      clearNimiStorageScope(true);
+      invalidateChatCache();
       setWorkspaceReady(false);
     };
     const onSlotChange = (event: NimiShellEvents['nimi:slot-change']) => {
@@ -166,6 +192,7 @@ export function BoltRuntimeBoundary({
       current.addEventListener('nimi:ready', onReady);
       current.addEventListener('nimi:scope-change', onScopeChange);
       current.addEventListener('nimi:state-change', onStateChange);
+      current.addEventListener('nimi:disconnected', onDisconnected);
       current.addEventListener('nimi:revoked', onRevoked);
       current.addEventListener('nimi:slot-change', onSlotChange);
     };
@@ -189,6 +216,7 @@ export function BoltRuntimeBoundary({
         attachedShell.removeEventListener('nimi:ready', onReady);
         attachedShell.removeEventListener('nimi:scope-change', onScopeChange);
         attachedShell.removeEventListener('nimi:state-change', onStateChange);
+        attachedShell.removeEventListener('nimi:disconnected', onDisconnected);
         attachedShell.removeEventListener('nimi:revoked', onRevoked);
         attachedShell.removeEventListener('nimi:slot-change', onSlotChange);
       }

@@ -1,8 +1,21 @@
 import type { UIMessage } from 'ai';
 import { migrateLegacyMessages } from './messageMigration';
-import type { Snapshot } from './types'; // Import Snapshot type
+import type { Snapshot } from './types';
 import type { ChatHistoryItem } from './useChatHistory';
-import { resolveNimiDatabaseName } from '~/lib/nimi/storage-scope';
+import {
+  createNimiStorageDatabaseHandle,
+  getActiveNimiIdentityViewKey,
+  getActiveNimiStorageScope,
+  isNimiMode,
+  isNimiStorageDatabase,
+  readNimiJsonOrAsset,
+  removeNimiJsonOrAsset,
+  requireNimiDatabaseScope,
+  safeNimiStoragePath,
+  serializeNimiScopeOperation,
+  writeNimiJsonOrAsset,
+  type NimiStorageScope,
+} from '~/lib/nimi/storage-scope';
 import { createScopedLogger } from '~/utils/logger';
 
 export interface IChatMetadata {
@@ -11,20 +24,108 @@ export interface IChatMetadata {
   netlifySiteId?: string;
 }
 
+interface NimiChatIndexEntry {
+  id: string;
+  urlId?: string;
+  path: string;
+  storageKind: 'json' | 'asset';
+}
+
+interface NimiChatsIndex {
+  version: 1;
+  chats: Record<string, NimiChatIndexEntry>;
+}
+
+interface NimiSnapshotIndexEntry {
+  chatId: string;
+  path: string;
+  storageKind: 'json' | 'asset';
+}
+
+interface NimiSnapshotsIndex {
+  version: 1;
+  snapshots: Record<string, NimiSnapshotIndexEntry>;
+}
+
+const NIMI_CHATS_INDEX_PATH = 'bolt/chats/index.json';
+const NIMI_SNAPSHOTS_INDEX_PATH = 'bolt/snapshots/index.json';
+const NIMI_CHATS_QUEUE = 'bolt:chats';
+const NIMI_SNAPSHOTS_QUEUE = 'bolt:snapshots';
+
 const logger = createScopedLogger('ChatHistory');
+
+function usesNimiPersistence(db: IDBDatabase | undefined): boolean {
+  return isNimiMode() || isNimiStorageDatabase(db);
+}
+
+async function readNimiChatsIndex(scope: NimiStorageScope): Promise<NimiChatsIndex> {
+  const stored = await readNimiJsonOrAsset<Partial<NimiChatsIndex>>(scope, NIMI_CHATS_INDEX_PATH);
+
+  if (!stored || typeof stored !== 'object' || !stored.chats || typeof stored.chats !== 'object') {
+    return { version: 1, chats: {} };
+  }
+
+  return {
+    version: 1,
+    chats: { ...stored.chats },
+  };
+}
+
+async function writeNimiChatsIndex(scope: NimiStorageScope, index: NimiChatsIndex): Promise<void> {
+  await writeNimiJsonOrAsset(scope, NIMI_CHATS_INDEX_PATH, index);
+}
+
+async function readNimiSnapshotsIndex(scope: NimiStorageScope): Promise<NimiSnapshotsIndex> {
+  const stored = await readNimiJsonOrAsset<Partial<NimiSnapshotsIndex>>(scope, NIMI_SNAPSHOTS_INDEX_PATH);
+
+  if (!stored || typeof stored !== 'object' || !stored.snapshots || typeof stored.snapshots !== 'object') {
+    return { version: 1, snapshots: {} };
+  }
+
+  return {
+    version: 1,
+    snapshots: { ...stored.snapshots },
+  };
+}
+
+async function writeNimiSnapshotsIndex(scope: NimiStorageScope, index: NimiSnapshotsIndex): Promise<void> {
+  await writeNimiJsonOrAsset(scope, NIMI_SNAPSHOTS_INDEX_PATH, index);
+}
+
+async function deleteSnapshotFromNimiScope(scope: NimiStorageScope, chatId: string): Promise<void> {
+  await serializeNimiScopeOperation(scope, NIMI_SNAPSHOTS_QUEUE, async () => {
+    const index = await readNimiSnapshotsIndex(scope);
+    const existing = index.snapshots[chatId];
+
+    if (!existing) {
+      return;
+    }
+
+    await removeNimiJsonOrAsset(scope, existing.path, existing.storageKind);
+    delete index.snapshots[chatId];
+    await writeNimiSnapshotsIndex(scope, index);
+  });
+}
 
 // this is used at the top level and never rejects
 export async function openDatabase(): Promise<IDBDatabase | undefined> {
+  if (isNimiMode()) {
+    const scope = getActiveNimiStorageScope();
+
+    if (!scope) {
+      return undefined;
+    }
+
+    return createNimiStorageDatabaseHandle(scope, getActiveNimiIdentityViewKey());
+  }
+
   if (typeof indexedDB === 'undefined') {
     console.error('indexedDB is not available in this environment.');
+
     return undefined;
   }
 
-  const dbName = resolveNimiDatabaseName('boltHistory');
-
-  if (!dbName) {
-    return undefined;
-  }
+  const dbName = 'boltHistory';
 
   try {
     return await openChatDatabase(dbName, 2).catch((error: DOMException) => {
@@ -70,7 +171,14 @@ function openChatDatabase(dbName: string, version?: number): Promise<IDBDatabase
   });
 }
 
-export function hasChats(db: IDBDatabase): Promise<boolean> {
+export async function hasChats(db: IDBDatabase): Promise<boolean> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiChatsIndex(scope);
+
+    return Object.keys(index.chats).length > 0;
+  }
+
   return new Promise((resolve, reject) => {
     const request = db.transaction('chats', 'readonly').objectStore('chats').openKeyCursor();
     request.onsuccess = () => resolve(request.result !== null);
@@ -78,7 +186,36 @@ export function hasChats(db: IDBDatabase): Promise<boolean> {
   });
 }
 
+export async function getAllRaw(db: IDBDatabase): Promise<ChatHistoryItem[]> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiChatsIndex(scope);
+    const entries = Object.values(index.chats);
+
+    const loaded = await Promise.all(
+      entries.map((entry) => readNimiJsonOrAsset<ChatHistoryItem>(scope, entry.path, entry.storageKind)),
+    );
+
+    return loaded.filter((chat): chat is ChatHistoryItem => Boolean(chat));
+  }
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('chats', 'readonly');
+    const store = transaction.objectStore('chats');
+    const request = store.getAll();
+
+    request.onsuccess = () => resolve(request.result as ChatHistoryItem[]);
+    request.onerror = () => reject(request.error);
+  });
+}
+
 export async function getAll(db: IDBDatabase): Promise<ChatHistoryItem[]> {
+  if (usesNimiPersistence(db)) {
+    const chats = await getAllRaw(db);
+
+    return chats.map(migrateChatMessages);
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
@@ -119,14 +256,45 @@ export async function setMessages(
   timestamp?: string,
   metadata?: IChatMetadata,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (timestamp && isNaN(Date.parse(timestamp))) {
+    throw new Error('Invalid timestamp');
+  }
+
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+
+    await serializeNimiScopeOperation(scope, NIMI_CHATS_QUEUE, async () => {
+      const index = await readNimiChatsIndex(scope);
+      const existing = index.chats[id];
+      const path = existing?.path ?? (await safeNimiStoragePath('bolt/chats', 'chat-', id, 'json'));
+
+      const record: ChatHistoryItem = {
+        id,
+        messages,
+        urlId,
+        description,
+        timestamp: timestamp ?? new Date().toISOString(),
+        metadata,
+      };
+
+      const storageKind = await writeNimiJsonOrAsset(scope, path, record, existing?.storageKind);
+
+      index.chats[id] = {
+        id,
+        ...(urlId !== undefined ? { urlId } : {}),
+        path,
+        storageKind,
+      };
+
+      await writeNimiChatsIndex(scope, index);
+    });
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction('chats', 'readwrite');
     const store = transaction.objectStore('chats');
-
-    if (timestamp && isNaN(Date.parse(timestamp))) {
-      reject(new Error('Invalid timestamp'));
-      return;
-    }
 
     const request = store.put({
       id,
@@ -159,6 +327,19 @@ export async function getMessagesByUrlId(db: IDBDatabase, id: string): Promise<C
  * `annotations` and any unknown fields from the original record.
  */
 export async function getMessagesByUrlIdRaw(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiChatsIndex(scope);
+    const entry = Object.values(index.chats).find((item) => item.urlId === id);
+
+    if (!entry) {
+      return undefined as unknown as ChatHistoryItem;
+    }
+
+    return ((await readNimiJsonOrAsset<ChatHistoryItem>(scope, entry.path, entry.storageKind)) ??
+      undefined) as ChatHistoryItem;
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
@@ -175,6 +356,19 @@ export async function getMessagesById(db: IDBDatabase, id: string): Promise<Chat
 }
 
 export async function getMessagesByIdRaw(db: IDBDatabase, id: string): Promise<ChatHistoryItem> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiChatsIndex(scope);
+    const entry = index.chats[id];
+
+    if (!entry) {
+      return undefined as unknown as ChatHistoryItem;
+    }
+
+    return ((await readNimiJsonOrAsset<ChatHistoryItem>(scope, entry.path, entry.storageKind)) ??
+      undefined) as ChatHistoryItem;
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
@@ -186,13 +380,32 @@ export async function getMessagesByIdRaw(db: IDBDatabase, id: string): Promise<C
 }
 
 export async function deleteById(db: IDBDatabase, id: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(['chats', 'snapshots'], 'readwrite'); // Add snapshots store to transaction
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+
+    await serializeNimiScopeOperation(scope, NIMI_CHATS_QUEUE, async () => {
+      const index = await readNimiChatsIndex(scope);
+      const existing = index.chats[id];
+
+      if (existing) {
+        await removeNimiJsonOrAsset(scope, existing.path, existing.storageKind);
+        delete index.chats[id];
+        await writeNimiChatsIndex(scope, index);
+      }
+    });
+
+    await deleteSnapshotFromNimiScope(scope, id);
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(['chats', 'snapshots'], 'readwrite');
     const chatStore = transaction.objectStore('chats');
     const snapshotStore = transaction.objectStore('snapshots');
 
     const deleteChatRequest = chatStore.delete(id);
-    const deleteSnapshotRequest = snapshotStore.delete(id); // Also delete snapshot
+    const deleteSnapshotRequest = snapshotStore.delete(id);
 
     let chatDeleted = false;
     let snapshotDeleted = false;
@@ -230,6 +443,61 @@ export async function deleteById(db: IDBDatabase, id: string): Promise<void> {
   });
 }
 
+export async function deleteAllNimiChatsAndSnapshots(db: IDBDatabase): Promise<void> {
+  const scope = requireNimiDatabaseScope(db);
+
+  await serializeNimiScopeOperation(scope, NIMI_CHATS_QUEUE, async () => {
+    const index = await readNimiChatsIndex(scope);
+    const entries = Object.values(index.chats);
+
+    await Promise.all(entries.map((entry) => removeNimiJsonOrAsset(scope, entry.path, entry.storageKind)));
+    await writeNimiChatsIndex(scope, { version: 1, chats: {} });
+  });
+
+  await serializeNimiScopeOperation(scope, NIMI_SNAPSHOTS_QUEUE, async () => {
+    const index = await readNimiSnapshotsIndex(scope);
+    const entries = Object.values(index.snapshots);
+
+    await Promise.all(entries.map((entry) => removeNimiJsonOrAsset(scope, entry.path, entry.storageKind)));
+    await writeNimiSnapshotsIndex(scope, { version: 1, snapshots: {} });
+  });
+}
+
+export async function getNextId(db: IDBDatabase): Promise<string> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiChatsIndex(scope);
+
+    let highestId = 0;
+
+    for (const id of Object.keys(index.chats)) {
+      highestId = Math.max(highestId, Number(id) || 0);
+    }
+
+    return String(highestId + 1);
+  }
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('chats', 'readonly');
+    const store = transaction.objectStore('chats');
+    const request = store.openKeyCursor();
+
+    let highestId = 0;
+
+    request.onsuccess = () => {
+      const cursor = request.result;
+
+      if (cursor) {
+        highestId = Math.max(highestId, Number(cursor.key) || 0);
+        cursor.continue();
+      } else {
+        resolve(String(highestId + 1));
+      }
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
 /**
  * Allocate the next numeric chat ID and persist the chat in one readwrite
  * transaction. IndexedDB serializes overlapping readwrite transactions, so a
@@ -243,6 +511,65 @@ export async function createChatWithNextId(
   metadata?: IChatMetadata,
   ensureUrlId = false,
 ): Promise<{ id: string; urlId?: string }> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+
+    return serializeNimiScopeOperation(scope, NIMI_CHATS_QUEUE, async () => {
+      const index = await readNimiChatsIndex(scope);
+
+      let highestId = 0;
+
+      const usedUrlIds = new Set<string>();
+
+      for (const entry of Object.values(index.chats)) {
+        highestId = Math.max(highestId, Number(entry.id) || 0);
+
+        if (typeof entry.urlId === 'string') {
+          usedUrlIds.add(entry.urlId);
+        }
+      }
+
+      const id = String(highestId + 1);
+      const baseUrlId = urlId || id;
+
+      let finalUrlId = urlId;
+
+      if (ensureUrlId) {
+        finalUrlId = baseUrlId;
+
+        let suffix = 2;
+
+        while (usedUrlIds.has(finalUrlId)) {
+          finalUrlId = `${baseUrlId}-${suffix++}`;
+        }
+      }
+
+      const path = await safeNimiStoragePath('bolt/chats', 'chat-', id, 'json');
+
+      const record: ChatHistoryItem = {
+        id,
+        messages,
+        urlId: finalUrlId,
+        description,
+        timestamp: new Date().toISOString(),
+        metadata,
+      };
+
+      const storageKind = await writeNimiJsonOrAsset(scope, path, record);
+
+      index.chats[id] = {
+        id,
+        ...(finalUrlId !== undefined ? { urlId: finalUrlId } : {}),
+        path,
+        storageKind,
+      };
+
+      await writeNimiChatsIndex(scope, index);
+
+      return { id, urlId: finalUrlId };
+    });
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readwrite');
     const store = transaction.objectStore('chats');
@@ -350,6 +677,15 @@ export async function getUrlId(db: IDBDatabase, id: string): Promise<string> {
 }
 
 async function getUrlIds(db: IDBDatabase): Promise<string[]> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiChatsIndex(scope);
+
+    return Object.values(index.chats)
+      .map((entry) => entry.urlId)
+      .filter((value): value is string => typeof value === 'string');
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('chats', 'readonly');
     const store = transaction.objectStore('chats');
@@ -444,6 +780,18 @@ export async function updateChatMetadata(
 }
 
 export async function getSnapshot(db: IDBDatabase, chatId: string): Promise<Snapshot | undefined> {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    const index = await readNimiSnapshotsIndex(scope);
+    const entry = index.snapshots[chatId];
+
+    if (!entry) {
+      return undefined;
+    }
+
+    return (await readNimiJsonOrAsset<Snapshot>(scope, entry.path, entry.storageKind)) ?? undefined;
+  }
+
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('snapshots', 'readonly');
     const store = transaction.objectStore('snapshots');
@@ -455,7 +803,28 @@ export async function getSnapshot(db: IDBDatabase, chatId: string): Promise<Snap
 }
 
 export async function setSnapshot(db: IDBDatabase, chatId: string, snapshot: Snapshot): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+
+    await serializeNimiScopeOperation(scope, NIMI_SNAPSHOTS_QUEUE, async () => {
+      const index = await readNimiSnapshotsIndex(scope);
+      const existing = index.snapshots[chatId];
+      const path = existing?.path ?? (await safeNimiStoragePath('bolt/snapshots', 'snap-', chatId, 'json'));
+      const storageKind = await writeNimiJsonOrAsset(scope, path, snapshot, existing?.storageKind);
+
+      index.snapshots[chatId] = {
+        chatId,
+        path,
+        storageKind,
+      };
+
+      await writeNimiSnapshotsIndex(scope, index);
+    });
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction('snapshots', 'readwrite');
     const store = transaction.objectStore('snapshots');
     const request = store.put({ chatId, snapshot });
@@ -468,7 +837,14 @@ export async function setSnapshot(db: IDBDatabase, chatId: string, snapshot: Sna
 }
 
 export async function deleteSnapshot(db: IDBDatabase, chatId: string): Promise<void> {
-  return new Promise((resolve, reject) => {
+  if (usesNimiPersistence(db)) {
+    const scope = requireNimiDatabaseScope(db);
+    await deleteSnapshotFromNimiScope(scope, chatId);
+
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction('snapshots', 'readwrite');
     const store = transaction.objectStore('snapshots');
     const request = store.delete(chatId);

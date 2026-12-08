@@ -1,100 +1,466 @@
-import { getNimiShell, type NimiShellElement } from '@nimiplatform/app-shell';
+import type { NimiAppScope } from '@nimiplatform/app-shell';
+import type { JsonValue } from '@nimiplatform/sdk/types';
 
-const NIMI_DB_SEPARATOR = ':nimi:';
-const DESKTOP_ANONYMOUS_KEY = 'desktop-anonymous';
+export type NimiStorageScope = Pick<NimiAppScope, 'signal' | 'viewKey'> & {
+  readonly client: Pick<NimiAppScope['client'], 'storage'>;
+};
 
-let activeAccountId: string | null = null;
-let admittedWorkspaceKey: string | null = null;
+const MAX_INLINE_JSON_BYTES = 200 * 1024;
+const NIMI_DB_MARKER = Symbol.for('bolt.nimi.storage.database');
+
+interface NimiStorageDatabaseHandle {
+  readonly [NIMI_DB_MARKER]: true;
+  readonly name: string;
+  readonly version: number;
+  readonly objectStoreNames: {
+    readonly length: number;
+    contains: (name: string) => boolean;
+    [Symbol.iterator]: () => IterableIterator<string>;
+  };
+  readonly scope: NimiStorageScope;
+  readonly identityViewKey: string | null;
+  close: () => void;
+}
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder('utf-8');
+const scopeQueues = new WeakMap<NimiStorageScope['client']['storage'], Map<string, Promise<unknown>>>();
+
+let activeScope: NimiStorageScope | null = null;
+let activeScopeAbortListener: (() => void) | null = null;
+let activeIdentityViewKey: string | null = null;
+let admittedIdentityViewKey: string | null = null;
 let retired = false;
+
+function detachAbortListener(): void {
+  if (activeScope && activeScopeAbortListener) {
+    activeScope.signal.removeEventListener('abort', activeScopeAbortListener);
+  }
+
+  activeScopeAbortListener = null;
+}
 
 export function isNimiMode(): boolean {
   return Boolean(import.meta.env.BOLT_NIMI);
 }
 
-export function readSignedInAccountId(shell: NimiShellElement | null = getNimiShell()): string | null {
-  const identity = shell?.snapshot.identity;
+export function canAdmitNimiIdentity(identityViewKey: string): boolean {
+  const normalized = identityViewKey.trim();
 
-  if (identity?.status !== 'signed-in') {
-    return null;
+  if (!normalized) {
+    return false;
   }
 
-  return identity.user?.accountId?.trim() || null;
+  if (retired) {
+    return false;
+  }
+
+  if (admittedIdentityViewKey !== null && admittedIdentityViewKey !== normalized) {
+    return false;
+  }
+
+  return true;
 }
 
-export function isHostedWebCarrier(shell: NimiShellElement | null = getNimiShell()): boolean {
-  return shell?.bootstrap.carrier === 'hosted-web';
-}
+export function bindNimiStorageScope(scope: NimiStorageScope, identityViewKey?: string): boolean {
+  if (!scope || scope.signal.aborted) {
+    return false;
+  }
 
-export function enterNimiStorageAccount(accountId: string | null): boolean {
-  const normalized = accountId?.trim() || null;
-  const nextKey = normalized ? `account:${normalized}` : DESKTOP_ANONYMOUS_KEY;
+  const resolvedIdentityKey = (identityViewKey ?? scope.viewKey).trim();
 
-  if (admittedWorkspaceKey !== null && admittedWorkspaceKey !== nextKey) {
+  if (!resolvedIdentityKey) {
+    return false;
+  }
+
+  if (admittedIdentityViewKey !== null && (retired || admittedIdentityViewKey !== resolvedIdentityKey)) {
+    detachAbortListener();
     retired = true;
-    activeAccountId = null;
+    activeScope = null;
+    activeIdentityViewKey = null;
 
     return false;
   }
 
-  admittedWorkspaceKey = nextKey;
-  activeAccountId = normalized;
+  if (activeScope !== scope) {
+    detachAbortListener();
+
+    const onAbort = () => {
+      if (activeScope === scope) {
+        activeScope = null;
+        activeScopeAbortListener = null;
+      }
+    };
+
+    scope.signal.addEventListener('abort', onAbort, { once: true });
+    activeScope = scope;
+    activeScopeAbortListener = onAbort;
+  }
+
+  admittedIdentityViewKey = resolvedIdentityKey;
+  activeIdentityViewKey = resolvedIdentityKey;
   retired = false;
 
   return true;
 }
 
-export function clearNimiStorageAccount(retire = false): void {
-  activeAccountId = null;
+export function clearNimiStorageScope(retire = false): void {
+  detachAbortListener();
+  activeScope = null;
+  activeIdentityViewKey = null;
 
-  if (retire && admittedWorkspaceKey !== null) {
+  if (retire && admittedIdentityViewKey !== null) {
     retired = true;
   }
 }
 
-export function resetNimiStorageScopeForTests(): void {
-  activeAccountId = null;
-  admittedWorkspaceKey = null;
-  retired = false;
+export function getActiveNimiStorageScope(): NimiStorageScope | null {
+  if (retired || !activeScope || activeScope.signal.aborted) {
+    return null;
+  }
+
+  return activeScope;
 }
 
-export function resolveNimiDatabaseName(
-  baseName: string,
-  options?: {
-    nimiMode?: boolean;
-    accountId?: string | null;
-    hostedWeb?: boolean;
-  },
-): string | null {
-  const inNimiMode = options?.nimiMode ?? isNimiMode();
-
-  if (!inNimiMode) {
-    return baseName;
-  }
-
-  if (retired && options?.accountId === undefined) {
+export function getActiveNimiIdentityViewKey(): string | null {
+  if (retired) {
     return null;
   }
 
-  const shell = options?.accountId === undefined ? getNimiShell() : null;
+  return activeIdentityViewKey;
+}
 
-  const resolvedAccountId =
-    options?.accountId !== undefined
-      ? options.accountId?.trim() || null
-      : (activeAccountId ?? readSignedInAccountId(shell));
-
-  if (resolvedAccountId) {
-    return `${baseName}${NIMI_DB_SEPARATOR}${encodeURIComponent(resolvedAccountId)}`;
-  }
-
-  const hostedWeb = options?.hostedWeb ?? isHostedWebCarrier(shell);
-
-  if (hostedWeb) {
+export function resolveNimiStorageScopeForHandle(
+  boundScope: NimiStorageScope,
+  boundIdentityViewKey: string | null,
+): NimiStorageScope | null {
+  if (retired) {
     return null;
   }
 
-  if (shell?.snapshot.identity.status === 'signed-in') {
-    return baseName;
+  if (!boundScope.signal.aborted && activeScope === boundScope) {
+    return boundScope;
+  }
+
+  if (
+    boundIdentityViewKey !== null &&
+    activeIdentityViewKey === boundIdentityViewKey &&
+    activeScope &&
+    !activeScope.signal.aborted
+  ) {
+    return activeScope;
   }
 
   return null;
+}
+
+export function createNimiStorageDatabaseHandle(scope: NimiStorageScope, identityViewKey: string | null): IDBDatabase {
+  const storeNames = ['chats', 'snapshots'];
+
+  const handle: NimiStorageDatabaseHandle = {
+    [NIMI_DB_MARKER]: true,
+    name: 'nimi-storage',
+    version: 2,
+    objectStoreNames: {
+      length: storeNames.length,
+      contains: (name: string) => storeNames.includes(name),
+      [Symbol.iterator]: () => storeNames[Symbol.iterator](),
+    },
+    scope,
+    identityViewKey,
+    close: () => undefined,
+  };
+
+  return handle as unknown as IDBDatabase;
+}
+
+export function isNimiStorageDatabase(db: unknown): db is IDBDatabase & NimiStorageDatabaseHandle {
+  return Boolean(db && typeof db === 'object' && NIMI_DB_MARKER in db);
+}
+
+export function requireNimiDatabaseScope(db: IDBDatabase | undefined): NimiStorageScope {
+  if (!isNimiStorageDatabase(db)) {
+    throw new Error('Nimi storage is unavailable until signed in.');
+  }
+
+  const scope = resolveNimiStorageScopeForHandle(db.scope, db.identityViewKey);
+
+  if (!scope) {
+    throw new Error('Nimi storage session is no longer active.');
+  }
+
+  scope.signal.throwIfAborted();
+
+  return scope;
+}
+
+export function resetNimiStorageScopeForTests(): void {
+  detachAbortListener();
+  activeScope = null;
+  activeIdentityViewKey = null;
+  admittedIdentityViewKey = null;
+  retired = false;
+}
+
+export function isNimiStorageNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+
+  const record = error as {
+    code?: unknown;
+    reasonCode?: unknown;
+    details?: { code?: unknown; reasonCode?: unknown };
+  };
+
+  const codes = [record.code, record.details?.code];
+  const reasons = [record.reasonCode, record.details?.reasonCode];
+
+  return (
+    codes.includes('not-found') ||
+    reasons.includes('APP_STORAGE_ENTRY_NOT_FOUND') ||
+    reasons.includes('electron-standard-storage-json-not-found') ||
+    reasons.includes('electron-standard-local-asset-not-found')
+  );
+}
+
+export function serializeNimiScopeOperation<T>(
+  scope: NimiStorageScope,
+  queueKey: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  let queues = scopeQueues.get(scope.client.storage);
+
+  if (!queues) {
+    queues = new Map();
+    scopeQueues.set(scope.client.storage, queues);
+  }
+
+  const previous = queues.get(queueKey) ?? Promise.resolve();
+
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      scope.signal.throwIfAborted();
+
+      const result = await operation();
+      scope.signal.throwIfAborted();
+
+      return result;
+    });
+
+  queues.set(queueKey, next);
+
+  return next;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', textEncoder.encode(text));
+
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function safeNimiStoragePath(dir: string, prefix: string, rawId: string, ext: string): Promise<string> {
+  if (/^[A-Za-z0-9_-]+$/.test(rawId) && prefix.length + rawId.length <= 80) {
+    return `${dir}/${prefix}${rawId}.${ext}`;
+  }
+
+  const hash = await sha256Hex(rawId);
+
+  return `${dir}/${prefix}h-${hash}.${ext}`;
+}
+
+export async function readNimiJsonDocument<T>(scope: NimiStorageScope, relativePath: string): Promise<T | null> {
+  scope.signal.throwIfAborted();
+
+  try {
+    const doc = await scope.client.storage.readJson(relativePath);
+    scope.signal.throwIfAborted();
+
+    return doc.value as T;
+  } catch (error) {
+    if (scope.signal.aborted) {
+      scope.signal.throwIfAborted();
+    }
+
+    if (isNimiStorageNotFoundError(error)) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+export async function writeNimiJsonDocument(
+  scope: NimiStorageScope,
+  relativePath: string,
+  value: unknown,
+): Promise<void> {
+  scope.signal.throwIfAborted();
+
+  const normalized = JSON.parse(JSON.stringify(value)) as JsonValue;
+  await scope.client.storage.writeJson(relativePath, normalized);
+  scope.signal.throwIfAborted();
+}
+
+export async function removeNimiJsonDocument(scope: NimiStorageScope, relativePath: string): Promise<void> {
+  scope.signal.throwIfAborted();
+
+  try {
+    await scope.client.storage.removeJson(relativePath);
+  } catch (error) {
+    if (scope.signal.aborted) {
+      scope.signal.throwIfAborted();
+    }
+
+    if (!isNimiStorageNotFoundError(error)) {
+      throw error;
+    }
+  }
+
+  scope.signal.throwIfAborted();
+}
+
+export async function readNimiAssetBytes(scope: NimiStorageScope, relativePath: string): Promise<Uint8Array | null> {
+  scope.signal.throwIfAborted();
+
+  try {
+    const { range, body } = await scope.client.storage.assets.read({ relativePath });
+    scope.signal.throwIfAborted();
+
+    const bytes = new Uint8Array(range.length);
+
+    let offset = 0;
+
+    for await (const chunk of body) {
+      scope.signal.throwIfAborted();
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    if (offset !== range.length) {
+      throw new Error(`Incomplete Nimi asset read for ${relativePath}`);
+    }
+
+    return bytes;
+  } catch (error) {
+    if (scope.signal.aborted) {
+      scope.signal.throwIfAborted();
+    }
+
+    if (isNimiStorageNotFoundError(error)) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+export async function writeNimiAssetBytes(
+  scope: NimiStorageScope,
+  relativePath: string,
+  bytes: Uint8Array,
+  mediaType: string,
+): Promise<void> {
+  scope.signal.throwIfAborted();
+  await scope.client.storage.assets.write({
+    relativePath,
+    body: bytes,
+    mediaType,
+    overwrite: true,
+  });
+  scope.signal.throwIfAborted();
+}
+
+export async function removeNimiAsset(scope: NimiStorageScope, relativePath: string): Promise<void> {
+  scope.signal.throwIfAborted();
+
+  try {
+    await scope.client.storage.assets.remove(relativePath);
+  } catch (error) {
+    if (scope.signal.aborted) {
+      scope.signal.throwIfAborted();
+    }
+
+    if (!isNimiStorageNotFoundError(error)) {
+      throw error;
+    }
+  }
+
+  scope.signal.throwIfAborted();
+}
+
+export async function readNimiJsonOrAsset<T>(
+  scope: NimiStorageScope,
+  relativePath: string,
+  storageKind?: 'json' | 'asset',
+): Promise<T | null> {
+  if (storageKind === 'asset') {
+    const bytes = await readNimiAssetBytes(scope, relativePath);
+
+    return bytes ? (JSON.parse(textDecoder.decode(bytes)) as T) : null;
+  }
+
+  const doc = await readNimiJsonDocument<T>(scope, relativePath);
+
+  if (doc !== null || storageKind === 'json') {
+    return doc;
+  }
+
+  const bytes = await readNimiAssetBytes(scope, relativePath);
+
+  return bytes ? (JSON.parse(textDecoder.decode(bytes)) as T) : null;
+}
+
+export async function writeNimiJsonOrAsset(
+  scope: NimiStorageScope,
+  relativePath: string,
+  value: unknown,
+  previousKind?: 'json' | 'asset',
+): Promise<'json' | 'asset'> {
+  scope.signal.throwIfAborted();
+
+  const encoded = JSON.stringify(value);
+  const rawBytes = textEncoder.encode(encoded);
+  const bytes = new Uint8Array(rawBytes.byteLength);
+  bytes.set(rawBytes);
+
+  if (bytes.byteLength <= MAX_INLINE_JSON_BYTES) {
+    await scope.client.storage.writeJson(relativePath, JSON.parse(encoded) as JsonValue);
+    scope.signal.throwIfAborted();
+
+    if (previousKind === 'asset') {
+      await removeNimiAsset(scope, relativePath);
+    }
+
+    return 'json';
+  }
+
+  await writeNimiAssetBytes(scope, relativePath, bytes, 'application/json');
+
+  if (previousKind === 'json') {
+    await removeNimiJsonDocument(scope, relativePath);
+  }
+
+  return 'asset';
+}
+
+export async function removeNimiJsonOrAsset(
+  scope: NimiStorageScope,
+  relativePath: string,
+  storageKind?: 'json' | 'asset',
+): Promise<void> {
+  if (storageKind === 'json') {
+    await removeNimiJsonDocument(scope, relativePath);
+
+    return;
+  }
+
+  if (storageKind === 'asset') {
+    await removeNimiAsset(scope, relativePath);
+
+    return;
+  }
+
+  await Promise.all([removeNimiJsonDocument(scope, relativePath), removeNimiAsset(scope, relativePath)]);
 }
