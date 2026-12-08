@@ -1,0 +1,31 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.bolt-header-access {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1024px) {
+  body:has(.bolt-header-access) button[aria-label='Open sidebar'] {
+    top: 0.4rem;
+    left: 0.35rem;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0.4rem;
+    width: 2rem;
+    height: 2rem;
+    display: grid;
+    place-items: center;
+  }
+  header:has(.bolt-header-access) .i-ph\:sidebar-simple-duotone {
+    visibility: hidden;
+  }
+}

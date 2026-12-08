@@ -24,7 +24,7 @@ export default function Index() {
       <BackgroundRays />
       <Header />
       <ClientOnly fallback={<BaseChat />}>{() => <Chat />}</ClientOnly>
-      <FirstRunOnboarding />
+      {!import.meta.env.BOLT_NIMI && <FirstRunOnboarding />}
     </div>
   );
 }

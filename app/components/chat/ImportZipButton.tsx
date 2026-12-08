@@ -43,7 +43,7 @@ export const ImportZipButton: React.FC<ImportZipButtonProps> = ({ className, imp
          * up on mount. Do not leave a stale prompt when this button is rendered
          * without an import handler, such as in a ClientOnly fallback.
          */
-        if (result.hasExpoConfig) {
+        if (!import.meta.env.BOLT_NIMI && result.hasExpoConfig) {
           /*
            * Expo/React Native - WebContainer can't run native code.
            * Ask bolt to review the code instead of trying to boot the project.
@@ -52,7 +52,7 @@ export const ImportZipButton: React.FC<ImportZipButtonProps> = ({ className, imp
             'bolt_zip_autorun',
             'This is an Expo/React Native project. Review the code structure and give me a summary of what the app does and how it is organized. Do not run any install or dev server commands - I will run this locally with Expo CLI.',
           );
-        } else if (result.hasPackageJson) {
+        } else if (!import.meta.env.BOLT_NIMI && result.hasPackageJson) {
           localStorage.setItem('bolt_zip_autorun', 'Install the dependencies and start the development server.');
         }
 

@@ -1,0 +1,194 @@
+import {
+  getNimiShell,
+  waitForNimiShell,
+  type NimiAppScope,
+  type NimiShellElement,
+  type NimiShellEvents,
+  type NimiShellLocale,
+  type NimiShellSlotState,
+} from '@nimiplatform/app-shell';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+
+type ModelState = 'checking' | 'unconfigured' | 'unavailable' | 'ready';
+type Access = { connected: boolean; state: ModelState; openModels: () => void; zh: boolean };
+
+const MAIN_SLOT_ID = 'main';
+const READY_POSTURES = new Set(['local-configured', 'cloud-configured', 'external-configured']);
+
+const BoltAccess = createContext<Access | null>(null);
+export const useBoltAccess = () => useContext(BoltAccess);
+
+function detectDefaultLocale(): NimiShellLocale {
+  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en';
+}
+
+function readActiveScope(shell: NimiShellElement | null): NimiAppScope | null {
+  const scope = shell?.scope ?? null;
+
+  if (!scope || scope.signal.aborted) {
+    return null;
+  }
+
+  return scope;
+}
+
+function resolveModelState(slot: NimiShellSlotState | null, checked: boolean): ModelState {
+  if (slot && READY_POSTURES.has(slot.posture)) {
+    return 'ready';
+  }
+
+  if (!checked) {
+    return 'checking';
+  }
+
+  if (!slot || slot.posture === 'not-configured') {
+    return 'unconfigured';
+  }
+
+  return 'unavailable';
+}
+
+export async function getActiveNimiScope(): Promise<NimiAppScope> {
+  const existing = getNimiShell();
+  const shell = existing?.ready ? existing : await waitForNimiShell();
+  const scope = shell.scope;
+
+  if (!scope) {
+    throw new Error(shell.snapshot.issue?.message ?? 'Connect bolt.diy to your Nimi Runtime before sending a message.');
+  }
+
+  scope.signal.throwIfAborted();
+
+  return scope;
+}
+
+export function BoltRuntimeBoundary({ children }: { children: ReactNode }) {
+  const shellRef = useRef<NimiShellElement | null>(null);
+
+  const [shell, setShell] = useState<NimiShellElement | null>(() => {
+    const existing = getNimiShell();
+    return existing?.ready ? existing : null;
+  });
+
+  const [scope, setScope] = useState<NimiAppScope | null>(() => readActiveScope(shell));
+  const [locale, setLocale] = useState<NimiShellLocale>(() => shell?.locale ?? detectDefaultLocale());
+
+  const [slotState, setSlotState] = useState<NimiShellSlotState | null>(
+    () => shell?.getSlotState(MAIN_SLOT_ID) ?? null,
+  );
+
+  const [checkedScope, setCheckedScope] = useState<NimiAppScope | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    let attachedShell: NimiShellElement | null = null;
+
+    const syncFromShell = (current: NimiShellElement) => {
+      shellRef.current = current;
+      setShell(current);
+      setLocale(current.locale);
+      setScope(readActiveScope(current));
+      setSlotState(current.getSlotState(MAIN_SLOT_ID));
+    };
+
+    const onReady = (event: NimiShellEvents['nimi:ready']) => {
+      syncFromShell(event.detail.shell);
+    };
+    const onScopeChange = () => {
+      if (attachedShell) {
+        syncFromShell(attachedShell);
+      }
+    };
+    const onStateChange = () => {
+      if (attachedShell) {
+        syncFromShell(attachedShell);
+      }
+    };
+    const onSlotChange = (event: NimiShellEvents['nimi:slot-change']) => {
+      if (event.detail.slotId === MAIN_SLOT_ID) {
+        setSlotState(event.detail.slot);
+        setCheckedScope(readActiveScope(attachedShell));
+      }
+    };
+
+    const attach = (current: NimiShellElement) => {
+      if (controller.signal.aborted || attachedShell === current) {
+        return;
+      }
+
+      attachedShell = current;
+      syncFromShell(current);
+      current.addEventListener('nimi:ready', onReady);
+      current.addEventListener('nimi:scope-change', onScopeChange);
+      current.addEventListener('nimi:state-change', onStateChange);
+      current.addEventListener('nimi:slot-change', onSlotChange);
+    };
+
+    const existing = getNimiShell();
+
+    if (existing?.ready) {
+      attach(existing);
+    } else {
+      void waitForNimiShell({ signal: controller.signal })
+        .then((readyShell) => {
+          attach(readyShell);
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      controller.abort();
+
+      if (attachedShell) {
+        attachedShell.removeEventListener('nimi:ready', onReady);
+        attachedShell.removeEventListener('nimi:scope-change', onScopeChange);
+        attachedShell.removeEventListener('nimi:state-change', onStateChange);
+        attachedShell.removeEventListener('nimi:slot-change', onSlotChange);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shell || !scope) {
+      setCheckedScope(null);
+      return undefined;
+    }
+
+    let active = true;
+    void shell
+      .refreshSlots()
+      .then(() => {
+        if (!active || scope.signal.aborted) {
+          return;
+        }
+
+        setSlotState(shell.getSlotState(MAIN_SLOT_ID));
+        setCheckedScope(scope);
+      })
+      .catch(() => {
+        if (!active || scope.signal.aborted) {
+          return;
+        }
+
+        setSlotState(shell.getSlotState(MAIN_SLOT_ID));
+        setCheckedScope(scope);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [shell, scope]);
+
+  const openModels = useCallback(() => {
+    const current = shellRef.current ?? getNimiShell();
+    current?.openModelDrawer(MAIN_SLOT_ID);
+  }, []);
+
+  const connected = Boolean(scope && !scope.signal.aborted);
+  const state = connected ? resolveModelState(slotState, checkedScope === scope) : 'checking';
+
+  return (
+    <BoltAccess.Provider value={{ connected, state, openModels, zh: locale === 'zh' }}>{children}</BoltAccess.Provider>
+  );
+}

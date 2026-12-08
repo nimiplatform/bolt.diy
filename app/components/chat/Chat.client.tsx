@@ -16,6 +16,8 @@ import { getChatRequestFiles } from '~/lib/common/chatRequestFiles';
 import { STARTER_BUILD_FLAG } from '~/lib/common/starterBuild';
 import { useMessageParser, usePromptEnhancer, useShortcuts } from '~/lib/hooks';
 import { useSettings } from '~/lib/hooks/useSettings';
+import { nimiDiscussTransport } from '~/lib/nimi/discuss.client';
+import { useBoltAccess } from '~/lib/nimi/workspace-access';
 import { journeys } from '~/lib/performance/metrics';
 import { description, useChatHistory } from '~/lib/persistence';
 import {
@@ -171,6 +173,8 @@ export const ChatImpl = memo(
   }: ChatProps) => {
     useShortcuts();
 
+    const runtime = useBoltAccess();
+
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     useEffect(() => {
       if (textareaRef.current && performance.getEntriesByName('app-launch:interactive', 'measure').length === 0) {
@@ -208,6 +212,10 @@ export const ChatImpl = memo(
         return 'model-test';
       }
 
+      if (import.meta.env.BOLT_NIMI) {
+        return 'Nimi Home';
+      }
+
       const savedModel = Cookies.get('selectedModel');
 
       return savedModel || DEFAULT_MODEL;
@@ -215,6 +223,10 @@ export const ChatImpl = memo(
     const [provider, setProvider] = useState(() => {
       if (smokeTestMode) {
         return SMOKE_TEST_PROVIDER;
+      }
+
+      if (import.meta.env.BOLT_NIMI) {
+        return { name: 'Nimi', staticModels: [] } as ProviderInfo;
       }
 
       const savedProvider = Cookies.get('selectedProvider');
@@ -225,9 +237,9 @@ export const ChatImpl = memo(
     const { showChat } = useStore(chatStore);
     const [animationScope, animate] = useAnimate();
     const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
-    const [chatMode, setChatMode] = useState<'discuss' | 'build'>('build');
+    const [chatMode, setChatMode] = useState<'discuss' | 'build'>(import.meta.env.BOLT_NIMI ? 'discuss' : 'build');
     const terminalContexts = useStore(terminalContextAttachments);
-    const [agentMode, setAgentMode] = useState(() => Cookies.get('agentMode') === 'true');
+    const [agentMode, setAgentMode] = useState(() => !import.meta.env.BOLT_NIMI && Cookies.get('agentMode') === 'true');
     const [selectedElement, setSelectedElement] = useState<ElementInfo | null>(null);
     const mcpSettings = useMCPStore((state) => state.settings);
     const initializeMcp = useMCPStore((state) => state.initialize);
@@ -238,7 +250,9 @@ export const ChatImpl = memo(
       void initializePlugins();
     }, [initializePlugins]);
     useEffect(() => {
-      void initializeMcp();
+      if (!import.meta.env.BOLT_NIMI) {
+        void initializeMcp();
+      }
     }, [initializeMcp]);
 
     /*
@@ -246,7 +260,7 @@ export const ChatImpl = memo(
      * `handleInputChange` are gone, so it is local state here. `initialInput` is
      * gone too, hence the useState initializer.
      */
-    const [input, setInput] = useState(Cookies.get(PROMPT_COOKIE_KEY) || '');
+    const [input, setInput] = useState(import.meta.env.BOLT_NIMI_WEB ? '' : Cookies.get(PROMPT_COOKIE_KEY) || '');
 
     /*
      * v5 removed the data array from useChat in favour of an onData
@@ -299,24 +313,25 @@ export const ChatImpl = memo(
     const requestSettingsRef = useRef(requestSettings);
     requestSettingsRef.current = requestSettings;
 
-    const [transport] = useState(
-      () =>
-        new DefaultChatTransport({
-          api: '/api/chat',
+    const [transport] = useState(() =>
+      import.meta.env.BOLT_NIMI
+        ? nimiDiscussTransport
+        : new DefaultChatTransport({
+            api: '/api/chat',
 
-          // Read the latest project files on send without subscribing the chat UI to file updates.
-          body: () => {
-            const settings = requestSettingsRef.current;
+            // Read the latest project files on send without subscribing the chat UI to file updates.
+            body: () => {
+              const settings = requestSettingsRef.current;
 
-            return {
-              ...settings,
-              files: getChatRequestFiles(
-                workbenchStore.files.get(),
-                settings.chatMode === 'build' && settings.agentMode,
-              ),
-            };
-          },
-        }),
+              return {
+                ...settings,
+                files: getChatRequestFiles(
+                  workbenchStore.files.get(),
+                  settings.chatMode === 'build' && settings.agentMode,
+                ),
+              };
+            },
+          }),
     );
 
     const {
@@ -743,11 +758,16 @@ export const ChatImpl = memo(
         resetParsedMessages();
       }
 
-      parseMessages(initialMessages, false);
+      parseMessages(initialMessages, false, !import.meta.env.BOLT_NIMI);
 
       const activeChatId = chatId.get();
 
-      if (restoredProject && activeChatId && startedRestoredProjectRef.current !== restoredProject) {
+      if (
+        !import.meta.env.BOLT_NIMI &&
+        restoredProject &&
+        activeChatId &&
+        startedRestoredProjectRef.current !== restoredProject
+      ) {
         startedRestoredProjectRef.current = restoredProject;
 
         const generation = workbenchStore.projectGeneration.get();
@@ -789,7 +809,7 @@ export const ChatImpl = memo(
       void workbenchStore.waitForFileActions().then(() => {
         if (!cancelled && !parsedStarterSetupMessagesRef.current.has(starterSetupMessage.id!)) {
           parsedStarterSetupMessagesRef.current.add(starterSetupMessage.id!);
-          parseMessages(initialMessages, false);
+          parseMessages(initialMessages, false, !import.meta.env.BOLT_NIMI);
         }
       });
 
@@ -948,7 +968,9 @@ export const ChatImpl = memo(
       }
 
       await Promise.all([
-        animate('#examples', { opacity: 0, display: 'none' }, { duration: 0.1 }),
+        ...(!import.meta.env.BOLT_NIMI
+          ? [animate('#examples', { opacity: 0, display: 'none' }, { duration: 0.1 })]
+          : []),
         animate('#intro', { opacity: 0, flex: 1 }, { duration: 0.2, ease: cubicEasingFn }),
       ]);
 
@@ -1016,6 +1038,11 @@ export const ChatImpl = memo(
     };
 
     const sendMessage = async (_event: React.UIEvent, messageInput?: string) => {
+      if (runtime && (!runtime.connected || runtime.state !== 'ready')) {
+        runtime.openModels();
+        return;
+      }
+
       const messageContent = messageInput || input;
 
       if (!messageContent?.trim() && uploadedFiles.length === 0 && terminalContexts.length === 0) {
@@ -1059,7 +1086,7 @@ export const ChatImpl = memo(
       if (!chatStarted) {
         setFakeLoading(true);
 
-        if (autoSelectTemplate) {
+        if (autoSelectTemplate && !import.meta.env.BOLT_NIMI) {
           const { template, title } = await selectStarterTemplate({
             message: finalMessageContent,
             model,
@@ -1205,12 +1232,19 @@ export const ChatImpl = memo(
     const debouncedCachePrompt = useCallback(
       debounce((event: React.ChangeEvent<HTMLTextAreaElement>) => {
         const trimmedValue = event.target.value.trim();
-        setSecureCookie(PROMPT_COOKIE_KEY, trimmedValue, { expires: 30 });
+
+        if (!import.meta.env.BOLT_NIMI_WEB) {
+          setSecureCookie(PROMPT_COOKIE_KEY, trimmedValue, { expires: 30 });
+        }
       }, 1000),
       [],
     );
 
     useEffect(() => {
+      if (import.meta.env.BOLT_NIMI) {
+        return undefined;
+      }
+
       const storedApiKeys = Cookies.get('apiKeys');
 
       if (storedApiKeys) {
@@ -1253,7 +1287,7 @@ export const ChatImpl = memo(
         textareaRef={textareaRef}
         input={input}
         showChat={showChat}
-        chatStarted={chatStarted}
+        chatStarted={chatStarted || messages.length > 0}
         isStreaming={isLoading || fakeLoading}
         onStreamingChange={streamingState.set}
         enhancingPrompt={enhancingPrompt}
@@ -1263,7 +1297,7 @@ export const ChatImpl = memo(
         setModel={handleModelChange}
         provider={provider}
         setProvider={handleProviderChange}
-        providerList={smokeTestMode ? [SMOKE_TEST_PROVIDER] : activeProviders}
+        providerList={import.meta.env.BOLT_NIMI ? [provider] : smokeTestMode ? [SMOKE_TEST_PROVIDER] : activeProviders}
         handleInputChange={(e) => {
           onTextareaChange(e);
           debouncedCachePrompt(e);
@@ -1304,7 +1338,7 @@ export const ChatImpl = memo(
         clearLlmErrorAlert={clearApiErrorAlert}
         progressAnnotations={progressAnnotations}
         chatMode={chatMode}
-        setChatMode={setChatMode}
+        setChatMode={import.meta.env.BOLT_NIMI ? undefined : setChatMode}
         agentMode={agentMode}
         setAgentMode={(enabled) => {
           setAgentMode(enabled);

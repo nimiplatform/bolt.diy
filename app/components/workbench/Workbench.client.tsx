@@ -20,8 +20,8 @@ import {
 import { IconButton } from '~/components/ui/IconButton';
 import { Slider, type SliderOptions } from '~/components/ui/Slider';
 import useViewport from '~/lib/hooks';
+import { chatId, db, getMessages, getSnapshot, invalidateChatCache, setSnapshot } from '~/lib/persistence';
 import { chatStore } from '~/lib/stores/chat';
-import { usePreviewStore } from '~/lib/stores/previews';
 import { streamingState } from '~/lib/stores/streaming';
 import { workbenchStore, type WorkbenchViewType } from '~/lib/stores/workbench';
 import type { FileHistory } from '~/types/actions';
@@ -382,12 +382,28 @@ export const Workbench = memo(
     }, []);
 
     const onFileSave = useCallback(() => {
+      const projectId = chatId.get();
       workbenchStore
         .saveCurrentDocument()
-        .then(() => {
+        .then(async () => {
+          if (import.meta.env.BOLT_NIMI && db && projectId && chatId.get() === projectId) {
+            const files = workbenchStore.files.get();
+            const chat = await getMessages(db, projectId);
+            const lastMessage = chat.messages.at(-1);
+
+            if (lastMessage) {
+              const previous = await getSnapshot(db, projectId);
+              await setSnapshot(db, projectId, { ...previous, files, chatIndex: lastMessage.id });
+              invalidateChatCache(projectId);
+
+              if (chat.urlId) {
+                invalidateChatCache(chat.urlId);
+              }
+            }
+          }
+
           // Explicitly refresh all previews after a file save
-          const previewStore = usePreviewStore();
-          previewStore.refreshAllPreviews();
+          workbenchStore.refreshAllPreviews();
         })
         .catch(() => {
           toast.error('Failed to update file content');
@@ -505,6 +521,7 @@ export const Workbench = memo(
                   )}
                   <IconButton
                     icon="i-ph:x-circle"
+                    title="Close workbench"
                     className="-mr-1"
                     size="xl"
                     onClick={() => {

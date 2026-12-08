@@ -1,3 +1,4 @@
+import inspectorScript from '/assets/preview-inspector.js?raw';
 import { WebContainer } from '@webcontainer/api';
 import { WORK_DIR_NAME } from '~/utils/constants';
 import { cleanStackTrace } from '~/utils/stacktrace';
@@ -32,8 +33,6 @@ if (!import.meta.env.SSR) {
       .then(async (webcontainer) => {
         const { workbenchStore } = await import('~/lib/stores/workbench');
 
-        const response = await fetch('/inspector-script.js');
-        const inspectorScript = await response.text();
         await webcontainer.setPreviewScript(inspectorScript);
 
         // Listen for preview errors

@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
  */
 const DOM_TESTS = [
   // React rendering
+  'app/nimi-web/workbench.spec.tsx',
   'app/routes.spec.tsx',
   'app/components/chat/Artifact.spec.tsx',
   'app/components/chat/ImportZipButton.spec.tsx',
@@ -130,7 +131,23 @@ export default defineConfig({
   test: {
     projects: [
       { resolve: { alias: ALIAS }, test: NODE_PROJECT },
-      { resolve: { alias: ALIAS }, test: DOM_PROJECT },
+      {
+        plugins: [
+          {
+            name: 'vitest-virtual-uno-css',
+            resolveId(id: string) {
+              if (id === 'virtual:uno.css') return '\0virtual:uno.css';
+              return undefined;
+            },
+            load(id: string) {
+              if (id === '\0virtual:uno.css') return '';
+              return undefined;
+            },
+          },
+        ],
+        resolve: { alias: ALIAS },
+        test: DOM_PROJECT,
+      },
     ],
     coverage: {
       provider: 'v8',

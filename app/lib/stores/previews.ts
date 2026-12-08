@@ -32,7 +32,11 @@ export class PreviewsStore {
   constructor(webcontainerPromise: Promise<WebContainer>) {
     this.#webcontainer = webcontainerPromise;
     this.#broadcastChannel = this.#maybeCreateChannel(PREVIEW_CHANNEL);
-    this.#storageChannel = this.#maybeCreateChannel('storage-sync-channel');
+
+    // Nimi Web owns its account and sign-out state in browser storage.
+    if (!import.meta.env.BOLT_NIMI_WEB) {
+      this.#storageChannel = this.#maybeCreateChannel('storage-sync-channel');
+    }
 
     if (this.#broadcastChannel) {
       // Listen for preview updates from other tabs
@@ -62,8 +66,8 @@ export class PreviewsStore {
       };
     }
 
-    // Override localStorage setItem to catch all changes
-    if (typeof window !== 'undefined') {
+    // Existing standalone previews mirror their local settings between tabs.
+    if (this.#storageChannel && typeof window !== 'undefined') {
       const originalSetItem = localStorage.setItem;
 
       localStorage.setItem = (...args) => {
@@ -146,7 +150,7 @@ export class PreviewsStore {
 
   // Broadcast storage state to other tabs
   private _broadcastStorageSync() {
-    if (typeof window !== 'undefined') {
+    if (this.#storageChannel && typeof window !== 'undefined') {
       const storage: Record<string, string> = {};
 
       for (let i = 0; i < localStorage.length; i++) {
@@ -306,19 +310,4 @@ export class PreviewsStore {
     this.#lastUpdate.clear();
     this.previews.set([]);
   }
-}
-
-// Create a singleton instance
-let previewsStore: PreviewsStore | null = null;
-
-export function usePreviewStore() {
-  if (!previewsStore) {
-    /*
-     * Initialize with a Promise that resolves to WebContainer
-     * This should match how you're initializing WebContainer elsewhere
-     */
-    previewsStore = new PreviewsStore(Promise.resolve({} as WebContainer));
-  }
-
-  return previewsStore;
 }

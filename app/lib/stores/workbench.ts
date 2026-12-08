@@ -164,6 +164,10 @@ export class WorkbenchStore {
     }
   }
 
+  refreshAllPreviews() {
+    this.#previewsStore.refreshAllPreviews();
+  }
+
   get previews() {
     return this.#previewsStore.previews;
   }

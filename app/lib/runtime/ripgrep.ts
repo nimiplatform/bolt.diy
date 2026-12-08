@@ -7,6 +7,7 @@ import {
   WASI,
   WASIProcExit,
 } from '@bjorn3/browser_wasi_shim';
+import ripgrepWasmUrl from './rg.wasm?url';
 import type { FileMap } from '~/lib/stores/files';
 
 const encoder = new TextEncoder();
@@ -35,7 +36,7 @@ function utf8ByteOffsetToUtf16Index(text: string, byteOffset: number): number {
 }
 
 async function getRipgrepModule() {
-  compiledWasm ??= fetch('/rg.wasm')
+  compiledWasm ??= fetch(ripgrepWasmUrl)
     .then(async (response) => {
       if (!response.ok) {
         throw new Error(`Ripgrep WASM could not be loaded (${response.status}).`);

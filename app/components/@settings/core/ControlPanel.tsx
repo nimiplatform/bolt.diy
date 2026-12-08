@@ -56,6 +56,9 @@ const NAV_GROUPS: { label: string; tabs: TabType[] }[] = [
   { label: 'Extensions', tabs: ['plugins'] },
 ];
 
+const supportedDesktopTab = (tab: string) =>
+  !import.meta.env.BOLT_NIMI || !['local-providers', 'cloud-providers', 'connectors', 'mcp', 'plugins'].includes(tab);
+
 export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) => {
   // State
   const [activeTab, setActiveTab] = useState<TabType | null>(null);
@@ -91,7 +94,7 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
     // Optimize user mode tab filtering
     return tabConfiguration.userTabs
       .filter((tab) => {
-        if (!tab?.id) {
+        if (!tab?.id || !supportedDesktopTab(tab.id)) {
           return false;
         }
 
@@ -134,6 +137,10 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
 
   // Handlers
   const getTabComponent = (tabId: TabType) => {
+    if (!supportedDesktopTab(tabId)) {
+      return null;
+    }
+
     switch (tabId) {
       case 'profile':
         return <ProfileTab />;
@@ -245,7 +252,9 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
 
   const navigationTabs = NAV_GROUPS.map((group) => ({
     ...group,
-    tabs: group.tabs.filter((id) => id !== 'notifications' || profile?.preferences?.notifications !== false),
+    tabs: group.tabs.filter(
+      (id) => supportedDesktopTab(id) && (id !== 'notifications' || profile?.preferences?.notifications !== false),
+    ),
   }));
 
   return (
@@ -349,7 +358,7 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
                       </div>
                     </div>
                   ) : null}
-                  {hasVisitedCloudProviders && (
+                  {!import.meta.env.BOLT_NIMI && hasVisitedCloudProviders && (
                     <div
                       aria-hidden={activeTab !== 'cloud-providers'}
                       className={classNames('mx-auto max-w-5xl', activeTab !== 'cloud-providers' && 'hidden')}

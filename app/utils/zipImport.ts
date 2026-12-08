@@ -175,6 +175,7 @@ export const createChatFromZip = async (zipFile: File): Promise<ZipImportResult>
    * the `parts` shape needed by v5 consumers.
    */
   const filesMessage = createMessage({
+    flags: ['imported-project-files'],
     role: 'assistant',
     id: generateId(),
     text: `I've imported the contents of the "${folderName}" ZIP archive.${binaryFilesMessage}

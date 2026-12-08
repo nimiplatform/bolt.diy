@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { getMessageText } from '~/lib/persistence/messageMigration';
+import { getMessageText, hasMessageFlag } from '~/lib/persistence/messageMigration';
 import { EnhancedStreamingMessageParser } from '~/lib/runtime/enhanced-message-parser';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { createScopedLogger } from '~/utils/logger';
@@ -33,6 +33,10 @@ const messageParser = new EnhancedStreamingMessageParser({
     onActionClose: (data) => {
       logger.trace('onActionClose', data.action);
 
+      if (import.meta.env.BOLT_NIMI && data.action.type !== 'file') {
+        return;
+      }
+
       /*
        * Add non-file actions (shell, build, start, etc.) when they close
        * Enhanced parser creates complete shell actions, so they're ready to execute
@@ -45,6 +49,11 @@ const messageParser = new EnhancedStreamingMessageParser({
     },
     onActionStream: (data) => {
       logger.trace('onActionStream', data.action);
+
+      if (import.meta.env.BOLT_NIMI && data.action.type !== 'file') {
+        return;
+      }
+
       workbenchStore.runAction(data, true);
     },
   },
@@ -73,11 +82,14 @@ export function useMessageParser() {
         if (message.role === 'assistant' || message.role === 'user') {
           const messageText = getMessageText(message);
 
-          const parserText = allowCodeActions
-            ? messageText
-            : messageText
-                .replace(/<boltArtifact\b[^>]*>[\s\S]*?<\/boltArtifact\s*>/gi, '')
-                .replace(/<boltAction\b[^>]*>[\s\S]*?<\/boltAction\s*>/gi, '');
+          const fromFilePicker = import.meta.env.BOLT_NIMI && hasMessageFlag(message, 'imported-project-files');
+
+          const parserText =
+            allowCodeActions || fromFilePicker
+              ? messageText
+              : messageText
+                  .replace(/<boltArtifact\b[^>]*>[\s\S]*?<\/boltArtifact\s*>/gi, '')
+                  .replace(/<boltAction\b[^>]*>[\s\S]*?<\/boltAction\s*>/gi, '');
           const newParsedContent = messageParser.parse(
             message.id,
             parserText,

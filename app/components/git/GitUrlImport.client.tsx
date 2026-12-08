@@ -1,7 +1,7 @@
 import { generateId, type UIMessage } from 'ai';
 import ignore from 'ignore';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'react-toastify';
 import { ClientOnly } from 'remix-utils/client-only';
 import { BaseChat } from '~/components/chat/BaseChat';
@@ -38,7 +38,17 @@ const IGNORE_PATTERNS = [
 ];
 
 export function GitUrlImport() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+
+  const goHome = () => {
+    if (import.meta.env.BOLT_NIMI_WEB) {
+      navigate('/', { replace: true });
+    } else {
+      window.location.href = '/';
+    }
+  };
+
   const { ready: historyReady, importChat } = useChatHistory();
   const { ready: gitReady, gitClone } = useGit();
   const [imported, setImported] = useState(false);
@@ -108,7 +118,7 @@ ${escapeBoltTags(file.content)}
         console.error('Error during import:', error);
         toast.error('Failed to import repository');
         setLoading(false);
-        window.location.href = '/';
+        goHome();
 
         return;
       }
@@ -123,7 +133,7 @@ ${escapeBoltTags(file.content)}
     const url = searchParams.get('url');
 
     if (!url) {
-      window.location.href = '/';
+      goHome();
       return;
     }
 
@@ -131,7 +141,7 @@ ${escapeBoltTags(file.content)}
       console.error('Error importing repo:', error);
       toast.error('Failed to import repository');
       setLoading(false);
-      window.location.href = '/';
+      goHome();
     });
     setImported(true);
   }, [searchParams, historyReady, gitReady, imported]);

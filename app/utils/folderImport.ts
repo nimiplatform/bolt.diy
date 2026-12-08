@@ -36,6 +36,7 @@ export const createChatFromFolder = async (
       : '';
 
   const filesMessage = createMessage({
+    flags: ['imported-project-files'],
     role: 'assistant',
     id: generateId(),
     text: `I've imported the contents of the "${folderName}" folder.${binaryFilesMessage}

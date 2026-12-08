@@ -15,6 +15,7 @@ import { ModelSelector } from '~/components/chat/ModelSelector';
 import { SpeechRecognitionButton } from '~/components/chat/SpeechRecognition';
 import { IconButton } from '~/components/ui/IconButton';
 import type { ElementInfo } from '~/components/workbench/Inspector';
+import { useBoltAccess } from '~/lib/nimi/workspace-access';
 import { isGitHubConnected } from '~/lib/stores/githubConnection';
 import { isGitLabConnected } from '~/lib/stores/gitlabConnection';
 import { useMCPStore, type ConnectorId } from '~/lib/stores/mcp';
@@ -87,6 +88,8 @@ interface ChatBoxProps {
 }
 
 export const ChatBox: React.FC<ChatBoxProps> = (props) => {
+  const runtime = useBoltAccess();
+  const noModel = !!runtime && (!runtime.connected || runtime.state !== 'ready');
   const [isMcpToolsOpen, setIsMcpToolsOpen] = React.useState<boolean>();
   const [isDesignDialogOpen, setIsDesignDialogOpen] = React.useState<boolean>();
   const mcpToolsInitialized = useMCPStore((state) => state.isInitialized);
@@ -218,34 +221,36 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
         <rect className={classNames(styles.PromptShine)} x="48" y="24" width="70" height="1"></rect>
       </svg>
       <div>
-        <ClientOnly>
-          {() => (
-            <div className={props.isModelSettingsCollapsed ? 'hidden' : ''}>
-              <ModelSelector
-                key={props.provider?.name}
-                model={props.model}
-                setModel={props.setModel}
-                modelList={props.modelList}
-                provider={props.provider}
-                setProvider={props.setProvider}
-                providerList={props.providerList || (PROVIDER_LIST as ProviderInfo[])}
-                apiKeys={props.apiKeys}
-                modelLoading={props.isModelLoading}
-              />
-              {(props.providerList || []).length > 0 &&
-                props.provider &&
-                !LOCAL_PROVIDERS.includes(props.provider.name) && (
-                  <APIKeyManager
-                    provider={props.provider}
-                    apiKey={props.apiKeys[props.provider.name] || ''}
-                    setApiKey={(key) => {
-                      props.onApiKeysChange(props.provider.name, key);
-                    }}
-                  />
-                )}
-            </div>
-          )}
-        </ClientOnly>
+        {!import.meta.env.BOLT_NIMI && (
+          <ClientOnly>
+            {() => (
+              <div className={props.isModelSettingsCollapsed ? 'hidden' : ''}>
+                <ModelSelector
+                  key={props.provider?.name}
+                  model={props.model}
+                  setModel={props.setModel}
+                  modelList={props.modelList}
+                  provider={props.provider}
+                  setProvider={props.setProvider}
+                  providerList={props.providerList || (PROVIDER_LIST as ProviderInfo[])}
+                  apiKeys={props.apiKeys}
+                  modelLoading={props.isModelLoading}
+                />
+                {(props.providerList || []).length > 0 &&
+                  props.provider &&
+                  !LOCAL_PROVIDERS.includes(props.provider.name) && (
+                    <APIKeyManager
+                      provider={props.provider}
+                      apiKey={props.apiKeys[props.provider.name] || ''}
+                      setApiKey={(key) => {
+                        props.onApiKeysChange(props.provider.name, key);
+                      }}
+                    />
+                  )}
+              </div>
+            )}
+          </ClientOnly>
+        )}
       </div>
       <FilePreview
         files={props.uploadedFiles}
@@ -341,7 +346,9 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 return;
               }
 
-              props.handleSendMessage?.(event);
+              if (!noModel) {
+                props.handleSendMessage?.(event);
+              }
             }
           }}
           value={props.input}
@@ -368,7 +375,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 attachedTerminalContexts.length > 0
               }
               isStreaming={props.isStreaming}
-              disabled={!props.providerList || props.providerList.length === 0}
+              disabled={!props.providerList || props.providerList.length === 0 || (!props.isStreaming && noModel)}
               onClick={(event) => {
                 if (props.isStreaming) {
                   props.handleStop?.();
@@ -376,7 +383,9 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 }
 
                 if (props.input.length > 0 || props.uploadedFiles.length > 0 || attachedTerminalContexts.length > 0) {
-                  props.handleSendMessage?.(event);
+                  if (!noModel) {
+                    props.handleSendMessage?.(event);
+                  }
                 }
               }}
             />
@@ -384,153 +393,196 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
         </ClientOnly>
         <div className="flex justify-between items-center text-sm p-4 pt-2">
           <div className="flex gap-1 items-center">
-            <ClientOnly>
-              {() => (
-                <AttachmentMenu
-                  onAttachFile={() => props.handleFileUpload()} // Opens image file picker (image/* only)
-                  onOpenDesignDialog={() => setIsDesignDialogOpen(true)}
-                  onEnhancePrompt={() => {
-                    props.enhancePrompt?.();
-                  }}
-                  connectors={connectors}
-                  onConnectorEnabledChange={setConnectorEnabled}
-                  onOpenMcpTools={() => setIsMcpToolsOpen(true)}
-                  mcpToolsInitialized={mcpToolsInitialized}
-                  webSearchEnabled={mcpSettings.webSearchEnabled}
-                  onWebSearchEnabledChange={setWebSearchEnabled}
-                  enhancingPrompt={props.enhancingPrompt}
-                  isEnhanceDisabled={props.input.length === 0 || props.enhancingPrompt}
-                />
-              )}
-            </ClientOnly>
-            <SpeechRecognitionButton
-              isListening={props.isListening}
-              onStart={props.startListening}
-              onStop={props.stopListening}
-              disabled={props.isStreaming}
-            />
-            <ClientOnly>{() => <ToolAccessMenu />}</ClientOnly>
-            <div className="hidden">
-              <SupabaseConnection />
-            </div>
-            {isDesignDialogOpen !== undefined && (
-              <React.Suspense fallback={null}>
-                <ColorSchemeDialog
-                  open={isDesignDialogOpen}
-                  onOpenChange={setIsDesignDialogOpen}
-                  designScheme={props.designScheme}
-                  setDesignScheme={props.setDesignScheme}
-                />
-              </React.Suspense>
-            )}
-            {isMcpToolsOpen !== undefined && (
-              <React.Suspense fallback={null}>
-                <McpTools open={isMcpToolsOpen} onOpenChange={setIsMcpToolsOpen} />
-              </React.Suspense>
-            )}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button
-                  type="button"
-                  title={props.chatMode === 'discuss' ? 'Discuss Mode' : 'Agent Mode'}
-                  className={classNames(
-                    'transition-all flex items-center gap-1 rounded-md px-1.5 py-1 text-xs',
-                    props.chatMode === 'discuss'
-                      ? 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent'
-                      : props.agentMode
-                        ? 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent'
-                        : 'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault hover:bg-bolt-elements-item-backgroundActive',
-                  )}
-                >
-                  {props.chatMode === 'discuss' ? (
-                    <>
-                      <div className="i-ph:chats text-lg" />
-                      <span>Discuss</span>
-                    </>
-                  ) : (
-                    <>
-                      <div className="i-ph:robot text-lg" />
-                      <span>Agent</span>
-                    </>
-                  )}
-                  <div className="i-ph:caret-down text-sm" />
+            {import.meta.env.BOLT_NIMI ? (
+              <>
+                <button type="button" onClick={props.handleFileUpload} className="px-2 text-xs">
+                  Attach a file
                 </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  className={classNames(
-                    'min-w-[160px] rounded-lg p-1',
-                    'bg-bolt-elements-background-depth-2',
-                    'border border-bolt-elements-borderColor',
-                    'shadow-lg',
-                    'z-50',
+                <span role="status" className="text-xs">
+                  {runtime ? (
+                    !runtime.connected ? (
+                      runtime.zh ? (
+                        '连接已断开，草稿已保留'
+                      ) : (
+                        'Disconnected · draft kept'
+                      )
+                    ) : runtime.state === 'ready' ? (
+                      runtime.zh ? (
+                        '模型已就绪'
+                      ) : (
+                        'Model ready'
+                      )
+                    ) : (
+                      <button type="button" onClick={runtime.openModels}>
+                        {runtime.state === 'checking'
+                          ? runtime.zh
+                            ? '检查模型…'
+                            : 'Checking model…'
+                          : runtime.state === 'unconfigured'
+                            ? runtime.zh
+                              ? '选择文本模型'
+                              : 'Choose a text model'
+                            : runtime.zh
+                              ? '模型不可用 · 查看设置'
+                              : 'Model unavailable · Open settings'}
+                      </button>
+                    )
+                  ) : (
+                    'Discuss · Model selected in Nimi Home'
                   )}
-                  sideOffset={5}
-                  align="start"
-                >
-                  <DropdownMenu.Item
-                    className={classNames(
-                      'flex items-center gap-2 px-3 py-2 rounded-md text-sm cursor-pointer',
-                      'text-bolt-elements-textPrimary',
-                      'hover:bg-bolt-elements-item-backgroundActive',
-                      'focus:outline-none',
-                      props.chatMode === 'build' && props.agentMode && 'bg-bolt-elements-item-backgroundAccent',
-                    )}
-                    onSelect={() => {
-                      props.setChatMode?.('build');
-                      props.setAgentMode?.(true);
-                    }}
-                  >
-                    <div className="i-ph:robot text-lg" />
-                    <div className="flex flex-col">
-                      <span>Agent</span>
-                      <span className="text-xs text-bolt-elements-textSecondary">Plans & uses tools</span>
-                    </div>
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    disabled={!props.chatStarted}
-                    className={classNames(
-                      'flex items-center gap-2 px-3 py-2 rounded-md text-sm',
-                      props.chatStarted
-                        ? 'text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive cursor-pointer'
-                        : 'text-bolt-elements-textTertiary opacity-50 cursor-not-allowed',
-                      'focus:outline-none',
-                      props.chatMode === 'discuss' && 'bg-bolt-elements-item-backgroundAccent',
-                    )}
-                    onSelect={() => {
-                      props.setChatMode?.('discuss');
-                      props.setAgentMode?.(false);
-                    }}
-                  >
-                    <div className="i-ph:chats text-lg" />
-                    <div className="flex flex-col">
-                      <span>Discuss</span>
-                      <span className="text-xs text-bolt-elements-textSecondary">Chat without tools</span>
-                    </div>
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-            <IconButton
-              title="Model Settings"
-              className={classNames('transition-all flex items-center gap-1', {
-                'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent':
-                  props.isModelSettingsCollapsed,
-                'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault':
-                  !props.isModelSettingsCollapsed,
-              })}
-              onClick={() => props.setIsModelSettingsCollapsed(!props.isModelSettingsCollapsed)}
-              disabled={!props.providerList || props.providerList.length === 0}
-            >
-              {props.isModelSettingsCollapsed ? (
-                <span className="text-xs" title={props.model}>
-                  {props.model && props.model.length > 25 ? `${props.model.slice(0, 22)}...` : props.model}
                 </span>
-              ) : (
-                <span className="text-xs">Model Settings</span>
-              )}
-              <div className={`i-ph:caret-${props.isModelSettingsCollapsed ? 'right' : 'down'} text-lg`} />
-            </IconButton>
+              </>
+            ) : (
+              <>
+                <ClientOnly>
+                  {() => (
+                    <AttachmentMenu
+                      onAttachFile={() => props.handleFileUpload()} // Opens image file picker (image/* only)
+                      onOpenDesignDialog={() => setIsDesignDialogOpen(true)}
+                      onEnhancePrompt={() => {
+                        props.enhancePrompt?.();
+                      }}
+                      connectors={connectors}
+                      onConnectorEnabledChange={setConnectorEnabled}
+                      onOpenMcpTools={() => setIsMcpToolsOpen(true)}
+                      mcpToolsInitialized={mcpToolsInitialized}
+                      webSearchEnabled={mcpSettings.webSearchEnabled}
+                      onWebSearchEnabledChange={setWebSearchEnabled}
+                      enhancingPrompt={props.enhancingPrompt}
+                      isEnhanceDisabled={props.input.length === 0 || props.enhancingPrompt}
+                    />
+                  )}
+                </ClientOnly>
+                <SpeechRecognitionButton
+                  isListening={props.isListening}
+                  onStart={props.startListening}
+                  onStop={props.stopListening}
+                  disabled={props.isStreaming}
+                />
+                <ClientOnly>{() => <ToolAccessMenu />}</ClientOnly>
+                <div className="hidden">
+                  <SupabaseConnection />
+                </div>
+                {isDesignDialogOpen !== undefined && (
+                  <React.Suspense fallback={null}>
+                    <ColorSchemeDialog
+                      open={isDesignDialogOpen}
+                      onOpenChange={setIsDesignDialogOpen}
+                      designScheme={props.designScheme}
+                      setDesignScheme={props.setDesignScheme}
+                    />
+                  </React.Suspense>
+                )}
+                {isMcpToolsOpen !== undefined && (
+                  <React.Suspense fallback={null}>
+                    <McpTools open={isMcpToolsOpen} onOpenChange={setIsMcpToolsOpen} />
+                  </React.Suspense>
+                )}
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <button
+                      type="button"
+                      title={props.chatMode === 'discuss' ? 'Discuss Mode' : 'Agent Mode'}
+                      className={classNames(
+                        'transition-all flex items-center gap-1 rounded-md px-1.5 py-1 text-xs',
+                        props.chatMode === 'discuss'
+                          ? 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent'
+                          : props.agentMode
+                            ? 'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent'
+                            : 'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault hover:bg-bolt-elements-item-backgroundActive',
+                      )}
+                    >
+                      {props.chatMode === 'discuss' ? (
+                        <>
+                          <div className="i-ph:chats text-lg" />
+                          <span>Discuss</span>
+                        </>
+                      ) : (
+                        <>
+                          <div className="i-ph:robot text-lg" />
+                          <span>Agent</span>
+                        </>
+                      )}
+                      <div className="i-ph:caret-down text-sm" />
+                    </button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      className={classNames(
+                        'min-w-[160px] rounded-lg p-1',
+                        'bg-bolt-elements-background-depth-2',
+                        'border border-bolt-elements-borderColor',
+                        'shadow-lg',
+                        'z-50',
+                      )}
+                      sideOffset={5}
+                      align="start"
+                    >
+                      <DropdownMenu.Item
+                        className={classNames(
+                          'flex items-center gap-2 px-3 py-2 rounded-md text-sm cursor-pointer',
+                          'text-bolt-elements-textPrimary',
+                          'hover:bg-bolt-elements-item-backgroundActive',
+                          'focus:outline-none',
+                          props.chatMode === 'build' && props.agentMode && 'bg-bolt-elements-item-backgroundAccent',
+                        )}
+                        onSelect={() => {
+                          props.setChatMode?.('build');
+                          props.setAgentMode?.(true);
+                        }}
+                      >
+                        <div className="i-ph:robot text-lg" />
+                        <div className="flex flex-col">
+                          <span>Agent</span>
+                          <span className="text-xs text-bolt-elements-textSecondary">Plans & uses tools</span>
+                        </div>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        disabled={!props.chatStarted}
+                        className={classNames(
+                          'flex items-center gap-2 px-3 py-2 rounded-md text-sm',
+                          props.chatStarted
+                            ? 'text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive cursor-pointer'
+                            : 'text-bolt-elements-textTertiary opacity-50 cursor-not-allowed',
+                          'focus:outline-none',
+                          props.chatMode === 'discuss' && 'bg-bolt-elements-item-backgroundAccent',
+                        )}
+                        onSelect={() => {
+                          props.setChatMode?.('discuss');
+                          props.setAgentMode?.(false);
+                        }}
+                      >
+                        <div className="i-ph:chats text-lg" />
+                        <div className="flex flex-col">
+                          <span>Discuss</span>
+                          <span className="text-xs text-bolt-elements-textSecondary">Chat without tools</span>
+                        </div>
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+                <IconButton
+                  title="Model Settings"
+                  className={classNames('transition-all flex items-center gap-1', {
+                    'bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent':
+                      props.isModelSettingsCollapsed,
+                    'bg-bolt-elements-item-backgroundDefault text-bolt-elements-item-contentDefault':
+                      !props.isModelSettingsCollapsed,
+                  })}
+                  onClick={() => props.setIsModelSettingsCollapsed(!props.isModelSettingsCollapsed)}
+                  disabled={!props.providerList || props.providerList.length === 0}
+                >
+                  {props.isModelSettingsCollapsed ? (
+                    <span className="text-xs" title={props.model}>
+                      {props.model && props.model.length > 25 ? `${props.model.slice(0, 22)}...` : props.model}
+                    </span>
+                  ) : (
+                    <span className="text-xs">Model Settings</span>
+                  )}
+                  <div className={`i-ph:caret-${props.isModelSettingsCollapsed ? 'right' : 'down'} text-lg`} />
+                </IconButton>
+              </>
+            )}
           </div>
           {props.qrModalOpen && (
             <React.Suspense fallback={null}>

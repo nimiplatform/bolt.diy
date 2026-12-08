@@ -141,7 +141,11 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
     ref,
   ) => {
     const TEXTAREA_MAX_HEIGHT = chatStarted ? 400 : 200;
-    const [apiKeys, setApiKeys] = useState<Record<string, string>>(getApiKeysFromCookies());
+
+    const [apiKeys, setApiKeys] = useState<Record<string, string>>(() =>
+      import.meta.env.BOLT_NIMI ? {} : getApiKeysFromCookies(),
+    );
+
     const [modelList, setModelList] = useState<ModelInfo[]>([]);
     const [isModelSettingsCollapsed, setIsModelSettingsCollapsed] = useState(false);
     const [isListening, setIsListening] = useState(false);
@@ -200,6 +204,11 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
     }, []);
 
     useEffect(() => {
+      if (import.meta.env.BOLT_NIMI) {
+        setIsModelLoading(undefined);
+        return;
+      }
+
       if (typeof window !== 'undefined') {
         let parsedApiKeys: Record<string, string> | undefined = {};
 
@@ -393,7 +402,9 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                   Where ideas begin
                 </h1>
                 <p className="text-md lg:text-xl mb-8 text-bolt-elements-textSecondary animate-fade-in animation-delay-200">
-                  Bring ideas to life in seconds or get help on existing projects.
+                  {import.meta.env.BOLT_NIMI
+                    ? 'Discuss an idea or import a project to edit and preview it.'
+                    : 'Bring ideas to life in seconds or get help on existing projects.'}
                 </p>
               </div>
             )}
@@ -527,13 +538,14 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                       'transition-all duration-200 ease-in-out rounded-lg',
                     )}
                   />
-                  <GitCloneButton importChat={importChat} />
+                  {!import.meta.env.BOLT_NIMI_WEB && <GitCloneButton importChat={importChat} />}
                 </div>
               )}
               <div className="flex flex-col gap-5">
                 {!chatStarted &&
+                  !import.meta.env.BOLT_NIMI &&
                   ExamplePrompts(sendMessage ? (isStreaming ? handleStop : handleSendMessage) : undefined)}
-                {!chatStarted && <StarterTemplates />}
+                {!chatStarted && !import.meta.env.BOLT_NIMI && <StarterTemplates />}
               </div>
             </div>
           </div>

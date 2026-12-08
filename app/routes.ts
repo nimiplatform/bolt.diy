@@ -6,7 +6,7 @@ import type { RouteConfig } from '@react-router/dev/routes';
  * same flat route URLs in a plain config until the upstream loader handles
  * those dependencies correctly.
  */
-export default [
+const routes = [
   {
     file: 'routes/_index.tsx',
     children: [
@@ -52,3 +52,5 @@ export default [
   { file: 'routes/api.vercel-user.ts', path: '/api/vercel-user' },
   { file: 'routes/api.web-search.ts', path: '/api/web-search' },
 ] satisfies RouteConfig;
+
+export default routes;

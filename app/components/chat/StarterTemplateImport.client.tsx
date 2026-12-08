@@ -1,6 +1,6 @@
 import type { UIMessage } from 'ai';
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { LoadingOverlay } from '~/components/ui/LoadingOverlay';
 import { db } from '~/lib/persistence';
 import { createChatFromMessages, getMessagesByUrlIdRaw, setSnapshot } from '~/lib/persistence/db';
@@ -140,9 +140,15 @@ export function StarterTemplateImport() {
         >
           Try again
         </button>
-        <a href="/" className="text-sm text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary">
-          Back to homepage
-        </a>
+        {import.meta.env.BOLT_NIMI_WEB ? (
+          <Link to="/" className="text-sm text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary">
+            Back to homepage
+          </Link>
+        ) : (
+          <a href="/" className="text-sm text-bolt-elements-textSecondary hover:text-bolt-elements-textPrimary">
+            Back to homepage
+          </a>
+        )}
       </div>
     </div>
   );
