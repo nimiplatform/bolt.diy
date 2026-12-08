@@ -13,7 +13,7 @@
   "scripts": {
     "deploy": "pnpm run build && wrangler deploy",
     "build": "react-router build",
-    "dev": "node pre-start.cjs  && react-router dev --host ::",
+    "dev": "nimi-app dev --shell electron",
     "test": "vitest --run",
     "test:watch": "vitest",
     "test:unit": "vitest --run tests/unit",
@@ -47,17 +47,15 @@
     "preview": "pnpm run build && pnpm run start",
     "prepare": "husky",
     "clean": "node scripts/clean.js",
-    "electron:dev": "node scripts/electron-dev.mjs",
-    "electron:dev:inspect": "NODE_ENV=development electron --inspect=9229 build/electron/main/index.mjs",
-    "electron:build:deps": "concurrently \"pnpm electron:build:main\" \"pnpm electron:build:preload\" --kill-others-on-fail",
-    "electron:build:main": "vite build --config ./electron/main/vite.config.ts",
-    "electron:build:preload": "vite build --config ./electron/preload/vite.config.ts",
-    "electron:build:renderer": "react-router build --config vite-electron.config.ts",
-    "electron:build:unpack": "rimraf dist && pnpm electron:build:renderer && pnpm electron:build:deps && electron-builder --dir",
-    "electron:build:mac": "rimraf dist && pnpm electron:build:renderer && pnpm electron:build:deps && electron-builder --mac",
-    "electron:build:win": "rimraf dist && pnpm electron:build:renderer && pnpm electron:build:deps && electron-builder --win",
-    "electron:build:linux": "rimraf dist && pnpm electron:build:renderer && pnpm electron:build:deps && electron-builder --linux",
-    "electron:build:dist": "rimraf dist && pnpm electron:build:renderer && pnpm electron:build:deps && electron-builder --mwl"
+    "dev:web": "nimi-app dev --platform web",
+    "dev:shell": "nimi-app dev",
+    "dev:renderer": "vite --config vite-nimi-web.config.ts --host 127.0.0.1 --port 1552 --strictPort",
+    "dev:web-renderer": "vite --config vite-nimi-web.config.ts",
+    "build:nimi": "vite build --config vite-nimi-web.config.ts",
+    "build:web:release": "vite build --config vite-nimi-web.config.ts --mode web-release",
+    "test:app": "vitest --run",
+    "sync": "nimi-app sync",
+    "pack": "nimi-app pack"
   },
   "engines": {
     "node": ">=22.12.0",
@@ -124,9 +122,6 @@
     "diff": "^9.0.0",
     "dompurify": "^3.4.18",
     "dotenv": "^18.0.10",
-    "electron-log": "^5.4.4",
-    "electron-store": "^12.0.0",
-    "electron-updater": "^6.8.11",
     "file-saver": "^2.0.5",
     "framer-motion": "^14.14.0",
     "ignore": "^7.0.16",
@@ -161,13 +156,15 @@
     "vite-plugin-node-polyfills": "^0.28.0",
     "wrangler": "4.163.0",
     "zod": "^4.6.7",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.0",
+    "@nimiplatform/sdk": "^0.24.0-rc.20",
+    "@nimiplatform/app-shell": "^0.24.0-rc.32",
+    "@nimiplatform/sdk-adapter-vercel-ai": "^0.8.0-rc.9"
   },
   "devDependencies": {
     "@blitz/eslint-plugin": "0.1.5",
     "@cloudflare/vite-plugin": "^1.70.0",
     "@cloudflare/workers-types": "^5.20261118.1",
-    "@electron/notarize": "^3.1.2",
     "@iconify-json/ph": "^1.2.2",
     "@playwright/test": "^1.65.1",
     "@react-router/dev": "^8.5.1",
@@ -186,8 +183,6 @@
     "@vitest/coverage-v8": "^5.1.1",
     "concurrently": "^10.0.7",
     "crypto-browserify": "^3.12.1",
-    "electron": "^45.3.4",
-    "electron-builder": "^26.18.0",
     "eslint": "9.39.5",
     "fast-glob": "^3.3.3",
     "husky": "9.1.7",
@@ -205,33 +200,9 @@
     "vite": "^8.3.8",
     "vite-plugin-optimize-css-modules": "^1.4.0",
     "vitest": "^5.1.1",
-    "web-vitals": "^6.2.3"
+    "web-vitals": "^6.2.3",
+    "@nimiplatform/app-tools": "^0.16.0-rc.37",
+    "@nimiplatform/nimi-coding": "0.7.1"
   },
-  "pnpm": {
-    "overrides": {
-      "@typescript-eslint/utils": "^8.0.0-alpha.30",
-      "app-builder-lib": "^26.15.3",
-      "bn.js@^4": "^4.12.3",
-      "bn.js@^5": "^5.2.3",
-      "brace-expansion@^2": "^2.1.7",
-      "builder-util-runtime": "^9.7.0",
-      "js-yaml@^4": "^4.3.2",
-      "minimatch@^9": "^9.0.9",
-      "path-to-regexp@0.1": "^0.1.13",
-      "picomatch@^2": "^2.3.2",
-      "postcss@^8": "^8.5.28",
-      "pbkdf2": "^3.1.7",
-      "sharp": "^0.35.5",
-      "tar": "^7.5.21",
-      "tar-fs": "^2.1.4",
-      "yaml@^2": "^2.8.3"
-    },
-    "peerDependencyRules": {
-      "allowedVersions": {
-        "@cloudflare/workers-types": ">=4.0.0",
-        "electron-builder-squirrel-windows": ">=26.0.0"
-      }
-    }
-  },
-  "packageManager": "pnpm@12.21.0+sha512.66fd8278ee28935ce951792d34367ff3af5c432a2756445823029533835b8da529bbe0be5130afd56ed0713fb8789e47bad82d93bd5ae2fe54b15562d6276ef0"
+  "packageManager": "pnpm@10.34.7"
 }
