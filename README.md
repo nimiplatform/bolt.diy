@@ -1,5 +1,15 @@
 # bolt.diy
 
+## Nimi Desktop development
+
+This checkout includes upstream [v1.0.3](https://github.com/stackblitz-labs/bolt.diy/releases/tag/v1.0.3) at `5580102581` and subsequent upstream changes through `096d46ace7`. Install the packages with pnpm, enable Developer Mode in Nimi Home, and run `pnpm exec nimi-app dev --shell electron`. The native Discuss workflow uses the App's protected Nimi text configuration. Its original project editor and IndexedDB remain in bolt.diy. A larger-context text model is needed for the original Discuss prompt.
+
+### Nimi Web development
+
+With Nimi Home signed in and Developer Mode enabled, run `pnpm exec nimi-app dev --platform web`. Approve this checkout in Home, then open the local App URL and sign in. The browser connects to the Runtime through the Kit Web session. Discuss uses the model configured for this App. The project editor, ZIP import and conversation history use the original bolt.diy components.
+
+`pnpm run build:web:release` compiles the static Web entry to `dist-web/`. The release descriptor derives the `bolt-diy` source identity from the manifest. Local startup and static build are independent of hosting. Browser project previews need cross-origin isolation (COOP same-origin, COEP credentialless) and access to StackBlitz WebContainers.
+
 [![bolt.diy: AI-Powered Full-Stack Web Development in the Browser](./public/social_preview_index(1).jpg)](https://bolt.diy)
 
 Welcome to **bolt.diy**, the open-source AI developer workspace that lets you select your preferred LLM for every prompt. Build full-stack web applications in the browser with support for 22+ model providers (OpenAI, Anthropic, Gemini, Groq, xAI, DeepSeek, Ollama, LM Studio, and more), or extend it with any provider supported by the Vercel AI SDK. OpenRouter, Anthropic, OpenAI, and Google are enabled by default; enable and configure other providers in Settings.

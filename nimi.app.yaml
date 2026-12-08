@@ -1,0 +1,79 @@
+schema_version: 2
+app_id: io.github.nimiplatform.bolt-diy
+public_slug: bolt-diy
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+surface_tone: auto
+locales:
+  en:
+    display_name: bolt.diy
+    summary: Bring a project into the workbench, ask a text model for a second opinion, and preview the changes you make yourself.
+  zh:
+    display_name: bolt.diy
+    summary: 导入已有项目，请文本模型给出建议，再亲手修改代码、预览结果。
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Chat Model
+    required: true
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  build_command: pnpm run build:nimi
+  output_dir: dist/renderer
+metadata:
+  icon: assets/icons/icon.png
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: creative-studio
+    secondary_genres: []
+    tag_ids: [editing, conversation, text]
+    brand: { accent_color: '#8050D4', surface_tone: dark }
+    locales:
+      en:
+        tagline: A place to discuss code and see your edits run
+        highlights:
+          - { id: discuss, title: Discuss the details, description: Ask about type or spacing and return to the model’s reply in your conversation history., showcase_id: discuss }
+          - { id: preview, title: Preview a saved change, description: Open your files and run a local project server in the workbench terminal., showcase_id: preview }
+      zh:
+        tagline: 和 AI 讨论代码，在工作台里查看修改效果
+        introduction_file: NIMI_APP.zh.md
+        highlights:
+          - { id: discuss, title: 讨论页面细节, description: 就字体和间距提问，之后可从历史对话中找回模型建议。, showcase_id: discuss }
+          - { id: preview, title: 查看修改效果, description: 编辑并保存项目文件，再从工作台终端运行项目服务。, showcase_id: preview }
+    media:
+      capsule_wide:
+        default: assets/storefront/capsule.webp
+        alt: { en: A folded silver lightning bolt on a violet field, zh: 紫罗兰色底纹上的立体银色闪电 }
+      hero_banner:
+        default: assets/storefront/hero.webp
+        focal_point: { x: 0.67, y: 0.5 }
+        alt: { en: The bolt.diy lightning mark over a curved violet grid, zh: 紫色曲线与点阵上的 bolt.diy 闪电标志 }
+      showcase:
+        - id: discuss
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/discuss.webp
+          title: { en: Discuss a reading list, zh: 讨论阅读清单的排版 }
+          caption: { en: A model suggests a type pairing and spacing rules for a fictional reading list., zh: 模型为示例阅读清单推荐字体组合和条目间距。 }
+          alt: { en: A bolt.diy conversation showing Playfair Display and Inter with CSS spacing suggestions, zh: bolt.diy 对话中展示 Playfair Display 与 Inter 的字体搭配和 CSS 间距建议 }
+        - id: preview
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/preview.webp
+          title: { en: Open the reading room, zh: 在预览里打开阅览室 }
+          caption: { en: An imported sample project runs inside the original workbench preview., zh: 导入的示例项目在原工作台预览中运行。 }
+          alt: { en: The bolt.diy workbench preview of a fictional book collection, zh: bolt.diy 工作台中显示虚构书目页面的运行效果 }
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:1552
+  web:
+    command: pnpm run dev:web-renderer
