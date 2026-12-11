@@ -10,10 +10,10 @@ surface_tone: auto
 locales:
   en:
     display_name: bolt.diy
-    summary: Bring a project into the workbench, ask a text model for a second opinion, and preview the changes you make yourself.
+    summary: Discuss code, use Build to edit project files, and preview the result in the workbench.
   zh:
     display_name: bolt.diy
-    summary: 导入已有项目，请文本模型给出建议，再亲手修改代码、预览结果。
+    summary: 讨论代码，用构建模式修改项目文件，在工作台中预览结果。
 app_access:
   - runtime.consume
 ai_slots:

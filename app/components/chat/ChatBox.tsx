@@ -396,41 +396,28 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
             {import.meta.env.BOLT_NIMI ? (
               <>
                 <button type="button" onClick={props.handleFileUpload} className="px-2 text-xs">
-                  Attach a file
+                  {runtime?.zh ? '添加附件' : 'Attach a file'}
                 </button>
-                <span role="status" className="text-xs">
-                  {runtime ? (
-                    !runtime.connected ? (
-                      runtime.zh ? (
-                        '连接已断开，草稿已保留'
-                      ) : (
-                        'Disconnected · draft kept'
-                      )
-                    ) : runtime.state === 'ready' ? (
-                      runtime.zh ? (
-                        '模型已就绪'
-                      ) : (
-                        'Model ready'
-                      )
-                    ) : (
-                      <button type="button" onClick={runtime.openModels}>
-                        {runtime.state === 'checking'
-                          ? runtime.zh
-                            ? '检查模型…'
-                            : 'Checking model…'
-                          : runtime.state === 'unconfigured'
-                            ? runtime.zh
-                              ? '选择文本模型'
-                              : 'Choose a text model'
-                            : runtime.zh
-                              ? '模型不可用 · 查看设置'
-                              : 'Model unavailable · Open settings'}
-                      </button>
-                    )
-                  ) : (
-                    'Discuss · Model selected in Nimi Home'
-                  )}
-                </span>
+                <select
+                  aria-label={runtime?.zh ? '工作模式' : 'Chat mode'}
+                  className="rounded-md bg-bolt-elements-item-backgroundDefault px-2 py-1 text-xs text-bolt-elements-textPrimary"
+                  value={props.chatMode}
+                  disabled={props.isStreaming}
+                  onChange={(event) => {
+                    const build = event.currentTarget.value === 'build';
+                    props.setChatMode?.(build ? 'build' : 'discuss');
+                    props.setAgentMode?.(build);
+                  }}
+                >
+                  <option value="discuss">{runtime?.zh ? '讨论' : 'Discuss'}</option>
+                  <option value="build">{runtime?.zh ? '构建' : 'Build'}</option>
+                </select>
+                {props.chatMode === 'build' && <ToolAccessMenu />}
+                {runtime?.connected && runtime.state !== 'ready' && (
+                  <button type="button" className="px-2 text-xs" onClick={runtime.openModels}>
+                    {runtime.zh ? '选择模型' : 'Choose model'}
+                  </button>
+                )}
               </>
             ) : (
               <>

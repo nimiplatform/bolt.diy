@@ -2,11 +2,11 @@
 
 ## Nimi Desktop development
 
-This checkout includes upstream [v1.0.3](https://github.com/stackblitz-labs/bolt.diy/releases/tag/v1.0.3) at `5580102581` and subsequent upstream changes through `096d46ace7`. Install the packages with pnpm, enable Developer Mode in Nimi Home, and run `pnpm exec nimi-app dev --shell electron`. The native Discuss workflow uses the App's protected Nimi text configuration. Its original project editor and IndexedDB remain in bolt.diy. A larger-context text model is needed for the original Discuss prompt.
+This checkout includes upstream [v1.0.3](https://github.com/stackblitz-labs/bolt.diy/releases/tag/v1.0.3) at `5580102581` and subsequent upstream changes through `096d46ace7`. Install the packages with pnpm, enable Developer Mode in Nimi Home, and run `pnpm exec nimi-app dev --shell electron`. Discuss and Build use the text model selected from the Nimi side button. Build requires tool calling. File operations and terminal commands run through the workbench's existing project tools and approval controls. Chats and snapshots use account-scoped Nimi storage.
 
 ### Nimi Web development
 
-With Nimi Home signed in and Developer Mode enabled, run `pnpm exec nimi-app dev --platform web`. Approve this checkout in Home, then open the local App URL and sign in. The browser connects to the Runtime through the Kit Web session. Discuss uses the model configured for this App. The project editor, ZIP import and conversation history use the original bolt.diy components.
+With Nimi Home signed in and Developer Mode enabled, run `pnpm exec nimi-app dev --platform web`. Approve this checkout in Home, then open the local App URL and sign in. The injected App Shell connects the browser to the selected PC. The project editor, ZIP import and conversation history use the original bolt.diy components.
 
 `pnpm run build:web:release` compiles the static Web entry to `dist-web/`. The release descriptor derives the `bolt-diy` source identity from the manifest. Local startup and static build are independent of hosting. Browser project previews need cross-origin isolation (COOP same-origin, COEP credentialless) and access to StackBlitz WebContainers.
 

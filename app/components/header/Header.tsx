@@ -2,7 +2,6 @@ import { useStore } from '@nanostores/react';
 import { lazy, Suspense } from 'react';
 import { Link } from 'react-router';
 import { ClientOnly } from 'remix-utils/client-only';
-import { useBoltAccess } from '~/lib/nimi/workspace-access';
 import { ChatDescription } from '~/lib/persistence/ChatDescription.client';
 import { chatStore } from '~/lib/stores/chat';
 import { classNames } from '~/utils/classNames';
@@ -13,7 +12,6 @@ const HeaderActionButtons = lazy(() =>
 
 export function Header() {
   const chat = useStore(chatStore);
-  const access = useBoltAccess();
 
   return (
     <header
@@ -55,12 +53,6 @@ export function Header() {
             }
           </ClientOnly>
         </>
-      )}
-      {access && (
-        <div className="bolt-header-access">
-          <nimi-model-pill slot-id="main" />
-          <nimi-status-pill variant="compact" align="end" />
-        </div>
       )}
     </header>
   );

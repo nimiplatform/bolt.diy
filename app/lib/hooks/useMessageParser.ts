@@ -80,6 +80,11 @@ export function useMessageParser() {
 
       for (const [index, message] of messages.entries()) {
         if (message.role === 'assistant' || message.role === 'user') {
+          // Nimi builds use explicit tool calls. Markdown and past conversations are never executable input.
+          if (import.meta.env.BOLT_NIMI && !hasMessageFlag(message, 'imported-project-files')) {
+            continue;
+          }
+
           const messageText = getMessageText(message);
 
           const fromFilePicker = import.meta.env.BOLT_NIMI && hasMessageFlag(message, 'imported-project-files');

@@ -16,7 +16,7 @@ import { getChatRequestFiles } from '~/lib/common/chatRequestFiles';
 import { STARTER_BUILD_FLAG } from '~/lib/common/starterBuild';
 import { useMessageParser, usePromptEnhancer, useShortcuts } from '~/lib/hooks';
 import { useSettings } from '~/lib/hooks/useSettings';
-import { nimiDiscussTransport } from '~/lib/nimi/discuss.client';
+import { createNimiChatTransport } from '~/lib/nimi/chat-transport.client';
 import { useBoltAccess } from '~/lib/nimi/workspace-access';
 import { journeys } from '~/lib/performance/metrics';
 import { description, useChatHistory } from '~/lib/persistence';
@@ -313,25 +313,28 @@ export const ChatImpl = memo(
     const requestSettingsRef = useRef(requestSettings);
     requestSettingsRef.current = requestSettings;
 
-    const [transport] = useState(() =>
-      import.meta.env.BOLT_NIMI
-        ? nimiDiscussTransport
-        : new DefaultChatTransport({
-            api: '/api/chat',
+    const [nimiChat] = useState(() =>
+      import.meta.env.BOLT_NIMI ? createNimiChatTransport(() => requestSettingsRef.current) : null,
+    );
+    const [transport] = useState(
+      () =>
+        nimiChat?.transport ??
+        new DefaultChatTransport({
+          api: '/api/chat',
 
-            // Read the latest project files on send without subscribing the chat UI to file updates.
-            body: () => {
-              const settings = requestSettingsRef.current;
+          // Read the latest project files on send without subscribing the chat UI to file updates.
+          body: () => {
+            const settings = requestSettingsRef.current;
 
-              return {
-                ...settings,
-                files: getChatRequestFiles(
-                  workbenchStore.files.get(),
-                  settings.chatMode === 'build' && settings.agentMode,
-                ),
-              };
-            },
-          }),
+            return {
+              ...settings,
+              files: getChatRequestFiles(
+                workbenchStore.files.get(),
+                settings.chatMode === 'build' && settings.agentMode,
+              ),
+            };
+          },
+        }),
     );
 
     const {
@@ -383,6 +386,7 @@ export const ChatImpl = memo(
         );
 
         if (
+          !nimiChat &&
           userMessages.length === 1 &&
           !agentMode &&
           !hasNativeProjectTools &&
@@ -606,21 +610,29 @@ export const ChatImpl = memo(
           return;
         }
 
+        const request = nimiChat?.takeProjectCall(toolCallId, tool);
+
+        if (nimiChat && !request) {
+          toast.error('This build is no longer active. Start a new build to continue.');
+          return;
+        }
+
         executingProjectCallsRef.current.add(toolCallId);
 
         const abortController = new AbortController();
+        const signal = request ? AbortSignal.any([request, abortController.signal]) : abortController.signal;
         projectToolControllersRef.current.set(toolCallId, abortController);
         void import('~/lib/runtime/projectMcp')
           .then(({ callProjectMcpTool }) => {
-            abortController.signal.throwIfAborted();
+            signal.throwIfAborted();
             return callProjectMcpTool(tool, input as Record<string, unknown>, {
-              signal: abortController.signal,
+              signal,
               generation: executionContext?.generation,
               chatId: executionContext?.chatId,
             });
           })
           .then((result) => {
-            if (abortController.signal.aborted) {
+            if (signal.aborted) {
               return;
             }
 
@@ -643,7 +655,7 @@ export const ChatImpl = memo(
             addToolOutput({ tool, toolCallId, output: toolOutput });
           })
           .catch((error) => {
-            if (abortController.signal.aborted) {
+            if (signal.aborted) {
               return;
             }
 
@@ -658,7 +670,7 @@ export const ChatImpl = memo(
             projectToolControllersRef.current.delete(toolCallId);
           });
       },
-      [addToolOutput, chatChanged],
+      [addToolOutput, chatChanged, nimiChat],
     );
 
     useEffect(() => {
@@ -698,6 +710,12 @@ export const ChatImpl = memo(
 
       if (prompt) {
         setSearchParams({});
+
+        if (nimiChat) {
+          setInput(prompt);
+          return;
+        }
+
         runAnimation();
         void sendChatMessage(
           createMessage({
@@ -706,7 +724,7 @@ export const ChatImpl = memo(
           }) as any,
         );
       }
-    }, [model, provider, searchParams]);
+    }, [model, provider, searchParams, nimiChat]);
 
     const { enhancingPrompt, promptEnhanced, enhancePrompt, resetEnhancer } = usePromptEnhancer();
     const { parsedMessages, parseMessages, resetParsedMessages } = useMessageParser();
@@ -1145,7 +1163,10 @@ export const ChatImpl = memo(
         }
 
         // If autoSelectTemplate is disabled or template selection failed, proceed with normal message
-        const userMessageText = `[Model: ${model}]\n\n[Provider: ${provider.name}]\n\n${finalMessageContent}`;
+        const userMessageText = nimiChat
+          ? finalMessageContent
+          : `[Model: ${model}]\n\n[Provider: ${provider.name}]\n\n${finalMessageContent}`;
+
         const fileParts = await filesToFileParts(uploadedFiles);
 
         void sendChatMessage({
@@ -1177,7 +1198,7 @@ export const ChatImpl = memo(
 
       chatStore.setKey('aborted', false);
 
-      if (modifiedFiles !== undefined) {
+      if (!nimiChat && modifiedFiles !== undefined) {
         const userUpdateArtifact = filesToArtifacts(modifiedFiles, `${Date.now()}`);
         const messageText = `[Model: ${model}]\n\n[Provider: ${provider.name}]\n\n${userUpdateArtifact}${finalMessageContent}`;
 
@@ -1185,7 +1206,9 @@ export const ChatImpl = memo(
 
         workbenchStore.resetAllFileModifications();
       } else {
-        const messageText = `[Model: ${model}]\n\n[Provider: ${provider.name}]\n\n${finalMessageContent}`;
+        const messageText = nimiChat
+          ? finalMessageContent
+          : `[Model: ${model}]\n\n[Provider: ${provider.name}]\n\n${finalMessageContent}`;
 
         void sendChatMessage((await buildUserMessage(messageText)) as any);
       }
@@ -1276,9 +1299,9 @@ export const ChatImpl = memo(
     const displayMessages = useMemo(
       () =>
         messages.map((message, index) =>
-          message.role === 'user' ? message : { ...message, parsedContent: parsedMessages[index] || '' },
+          message.role === 'user' || nimiChat ? message : { ...message, parsedContent: parsedMessages[index] || '' },
         ),
-      [messages, parsedMessages],
+      [messages, parsedMessages, nimiChat],
     );
 
     return (
@@ -1338,11 +1361,14 @@ export const ChatImpl = memo(
         clearLlmErrorAlert={clearApiErrorAlert}
         progressAnnotations={progressAnnotations}
         chatMode={chatMode}
-        setChatMode={import.meta.env.BOLT_NIMI ? undefined : setChatMode}
+        setChatMode={setChatMode}
         agentMode={agentMode}
         setAgentMode={(enabled) => {
           setAgentMode(enabled);
-          setSecureCookie('agentMode', String(enabled), { expires: 30 });
+
+          if (!nimiChat) {
+            setSecureCookie('agentMode', String(enabled), { expires: 30 });
+          }
         }}
         designScheme={designScheme}
         setDesignScheme={setDesignScheme}

@@ -1,17 +1,12 @@
 # bolt.diy
 
-Review code with an AI model, edit a project, and run its preview in the same workbench.
+Import a project with **Import ZIP** or **Import Folder**, or start with a description of what you want to build. Choose a text model from the Nimi button at the edge of the window.
 
-## Start a discussion
+- **Discuss** asks questions about the code without running project tools. The current text files are included for context.
+- **Build** lets a model that supports tool calls read and edit files and run commands in the workbench. Review the requested actions before approving them. Use the tool access menu to change how approvals work.
 
-Sign in with Nimi and connect to the Runtime on your computer. Open **Models** and choose a text model with enough context for the discussion and your attached sources. You can apply the current model from your computer or select a configured cloud connector. For example, ask which CSS rules would make the titles and authors in a reading list easier to scan.
+Open a file to edit it yourself and choose **Save**. Start the project's development server in the terminal and open **Preview** to check the result. Running projects requires access to StackBlitz WebContainers. Custom MCP servers and Browser Use Cloud are unavailable in this edition.
 
-## Edit and preview a project
+Reopen a conversation from the sidebar. Nimi keeps conversations and project snapshots in your account's app storage. Export a copy before moving a project to another workspace. Prompts, attachments, source text and tool results sent to a cloud model go to that service and may incur charges.
 
-Choose **Import ZIP** or **Import Folder**, select a file in the editor, make your change, and choose **Save**. To preview a runnable project, start its development server in a workbench terminal and choose **Preview**. Access to StackBlitz WebContainers is required to run projects. The sidebar reopens your conversations and saved work.
-
-## Data and connection
-
-Your browser stores projects and discussions on this device. The desktop registration and each Web origin have separate storage. Use the project export and import controls when moving work. Prompts, attachments, and text files used as context are sent to your selected model. Cloud models use the connector configured in Nimi and may incur charges.
-
-If your PC disconnects, you can keep editing your draft. Use the connection control to check the link, reconnect, or sign out of this App. Discuss supports model suggestions. Automated Build, Browser Use Cloud, and custom MCP tools are outside the currently supported workflow.
+If the connection drops, keep your draft open and reconnect with the Nimi button. If Build can't use tools, choose a model with tool support or use Discuss and make the edits yourself.

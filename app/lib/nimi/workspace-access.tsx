@@ -230,24 +230,15 @@ export function BoltRuntimeBoundary({
     }
 
     let active = true;
-    void shell
-      .refreshSlots()
-      .then(() => {
-        if (!active || scope.signal.aborted) {
-          return;
-        }
 
+    const readSelection = () => {
+      if (active && !scope.signal.aborted) {
         setSlotState(shell.getSlotState(MAIN_SLOT_ID));
         setCheckedScope(scope);
-      })
-      .catch(() => {
-        if (!active || scope.signal.aborted) {
-          return;
-        }
+      }
+    };
 
-        setSlotState(shell.getSlotState(MAIN_SLOT_ID));
-        setCheckedScope(scope);
-      });
+    void shell.refreshSlots().then(readSelection, readSelection);
 
     return () => {
       active = false;

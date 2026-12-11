@@ -1,7 +1,11 @@
 import type { PromptOptions } from '~/lib/common/prompt-library';
 
 /** Native-tool builds use one execution protocol instead of legacy XML actions. */
-export function getProjectToolPrompt({ cwd, designScheme, supabase }: PromptOptions) {
+export function getProjectToolPrompt({
+  cwd,
+  designScheme,
+  supabase,
+}: Pick<PromptOptions, 'cwd' | 'designScheme' | 'supabase'>) {
   return `You are Bolt, a software developer working in an existing browser project.
 
 <project_environment>
