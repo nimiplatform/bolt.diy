@@ -58,7 +58,7 @@
     "pack": "nimi-app pack"
   },
   "engines": {
-    "node": ">=22.12.0",
+    "node": ">=24.24.0 <25.0.0",
     "pnpm": ">=9.15.9"
   },
   "dependencies": {
@@ -157,9 +157,9 @@
     "wrangler": "4.163.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.0",
-    "@nimiplatform/sdk": "^0.24.0-rc.20",
-    "@nimiplatform/app-shell": "^0.24.0-rc.32",
-    "@nimiplatform/sdk-adapter-vercel-ai": "^0.8.0-rc.9"
+    "@nimiplatform/sdk": "^0.25.0-rc.1",
+    "@nimiplatform/app-shell": "^0.25.0-rc.1",
+    "@nimiplatform/sdk-adapter-vercel-ai": "^0.9.0-rc.1"
   },
   "devDependencies": {
     "@blitz/eslint-plugin": "0.1.5",
@@ -201,8 +201,8 @@
     "vite-plugin-optimize-css-modules": "^1.4.0",
     "vitest": "^5.1.1",
     "web-vitals": "^6.2.3",
-    "@nimiplatform/app-tools": "^0.16.0-rc.37",
+    "@nimiplatform/app-tools": "^0.16.0-rc.43",
     "@nimiplatform/nimi-coding": "0.7.1"
   },
-  "packageManager": "pnpm@10.34.7"
+  "packageManager": "pnpm@10.34.9"
 }

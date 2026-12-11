@@ -65,6 +65,7 @@ test-results-summary.txt
 .nimi/local/
 !NIMI_APP.md
 !NIMI_APP.zh.md
+!NIMI_APP.zh-CN.md
 !AGENTS.md
 !.agents/**/*.md
 dist-electron/

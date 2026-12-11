@@ -43,7 +43,6 @@ metadata:
           - { id: preview, title: Preview a saved change, description: Open your files and run a local project server in the workbench terminal., showcase_id: preview }
       zh:
         tagline: 和 AI 讨论代码，在工作台里查看修改效果
-        introduction_file: NIMI_APP.zh.md
         highlights:
           - { id: discuss, title: 讨论页面细节, description: 就字体和间距提问，之后可从历史对话中找回模型建议。, showcase_id: discuss }
           - { id: preview, title: 查看修改效果, description: 编辑并保存项目文件，再从工作台终端运行项目服务。, showcase_id: preview }
