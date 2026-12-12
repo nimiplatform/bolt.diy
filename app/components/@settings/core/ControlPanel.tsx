@@ -49,7 +49,7 @@ const BetaLabel = () => (
 
 const NAV_GROUPS: { label: string; tabs: TabType[] }[] = [
   { label: 'Preferences', tabs: ['settings'] },
-  { label: 'Account', tabs: ['profile', 'notifications'] },
+  { label: import.meta.env.BOLT_NIMI ? 'Local profile' : 'Account', tabs: ['profile', 'notifications'] },
   { label: 'Workspace', tabs: ['features', 'data', 'event-logs'] },
   { label: 'AI Providers', tabs: ['cloud-providers', 'local-providers'] },
   { label: 'Integrations', tabs: ['connectors', 'mcp'] },
@@ -331,7 +331,9 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
                         Control Panel
                       </DialogTitle>
                       <p className="mb-6 text-sm text-bolt-elements-textSecondary">
-                        Manage your account, preferences, providers, and connected services.
+                        {import.meta.env.BOLT_NIMI
+                          ? 'Manage your local workspace profile, preferences, and project data.'
+                          : 'Manage your account, preferences, providers, and connected services.'}
                       </p>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {visibleTabs.map((tab, index) => (

@@ -12,8 +12,7 @@ export default function ProfileTab() {
 
   // Create debounced update functions
   const debouncedUpdate = useCallback(
-    debounce((field: 'username' | 'bio', value: string) => {
-      updateProfile({ [field]: value });
+    debounce((field: 'username' | 'bio') => {
       toast.success(`${field.charAt(0).toUpperCase() + field.slice(1)} updated`);
     }, 1000),
     [],
@@ -71,12 +70,17 @@ export default function ProfileTab() {
     updateProfile({ [field]: value });
 
     // Debounce the toast notification
-    debouncedUpdate(field, value);
+    debouncedUpdate(field);
   };
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="space-y-6">
+        {import.meta.env.BOLT_NIMI && (
+          <p className="text-sm text-bolt-elements-textSecondary">
+            This workspace profile is saved on this device. Changes here leave your Nimi account unchanged.
+          </p>
+        )}
         {/* Personal Information Section */}
         <div>
           {/* Avatar Upload */}

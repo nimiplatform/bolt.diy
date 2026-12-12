@@ -13,6 +13,7 @@ import type { DisplayMessage } from './Messages.client';
 import ProgressCompilation from './ProgressCompilation';
 import StarterTemplates from './StarterTemplates';
 import { ToolApprovalTray } from './ToolApprovalTray';
+import type { ChatAppend } from './useChatSubmission';
 import { ExamplePrompts } from '~/components/chat/ExamplePrompts';
 import { ImportFolderButton } from '~/components/chat/ImportFolderButton';
 import { ImportZipButton } from '~/components/chat/ImportZipButton';
@@ -81,7 +82,7 @@ interface BaseChatProps {
   setChatMode?: (mode: 'discuss' | 'build') => void;
   agentMode?: boolean;
   setAgentMode?: (enabled: boolean) => void;
-  append?: (message: UIMessage) => void;
+  append?: ChatAppend;
   designScheme?: DesignScheme;
   setDesignScheme?: (scheme: DesignScheme) => void;
   selectedElement?: ElementInfo | null;

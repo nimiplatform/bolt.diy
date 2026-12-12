@@ -1,6 +1,6 @@
 # bolt.diy
 
-Import a project with **Import ZIP** or **Import Folder**, or start with a description of what you want to build. Choose a text model from the Nimi button at the edge of the window.
+Import a project with **Import ZIP** or **Import Folder**, or start with a description of what you want to build. Choose a text model in Nimi Center for both Discuss and Build. Your workspace profile is saved on this device for the current user. Edit your Nimi account separately in Nimi Center.
 
 - **Discuss** asks questions about the code without running project tools. The current text files are included for context.
 - **Build** lets a model that supports tool calls read and edit files and run commands in the workbench. Review the requested actions before approving them. **Full Access** lets tools run without asking again until you switch projects or reconnect.

@@ -1,9 +1,3 @@
-/*
- * Aliased deliberately. Without an `ai` import in this file, a bare `Message`
- * silently resolves to the DOM Message interface (body, attempts, retry, ack)
- * instead of failing to compile.
- */
-import type { UIMessage as AiMessage } from 'ai';
 import { memo, useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import type { BundledLanguage } from 'shiki';
@@ -11,6 +5,7 @@ import { Artifact, openArtifactInWorkbench } from './Artifact';
 import { CodeBlock } from './CodeBlock';
 import styles from './Markdown.module.scss';
 import ThoughtBox from './ThoughtBox';
+import type { ChatAppend } from './useChatSubmission';
 import { createMessage } from '~/lib/persistence/messageMigration';
 import type { ProviderInfo } from '~/types/model';
 import { createScopedLogger } from '~/utils/logger';
@@ -22,7 +17,7 @@ interface MarkdownProps {
   children: string;
   html?: boolean;
   limitedMarkdown?: boolean;
-  append?: (message: AiMessage) => void;
+  append?: ChatAppend;
   chatMode?: 'discuss' | 'build';
   setChatMode?: (mode: 'discuss' | 'build') => void;
   model?: string;
@@ -293,6 +288,19 @@ export const Markdown = memo(
                 onClick={() => {
                   if (type === 'file') {
                     openArtifactInWorkbench(path);
+                  } else if (import.meta.env.BOLT_NIMI && (type === 'message' || type === 'implement') && append) {
+                    if (typeof message !== 'string' || !message.trim()) {
+                      return;
+                    }
+
+                    append(
+                      {
+                        id: `quick-action-${type}-${Date.now()}`,
+                        role: 'user',
+                        parts: [{ type: 'text', text: message }],
+                      },
+                      type === 'implement' ? 'implement' : undefined,
+                    );
                   } else if (type === 'message' && append) {
                     append(
                       createMessage({

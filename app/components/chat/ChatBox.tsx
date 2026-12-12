@@ -350,9 +350,12 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 return;
               }
 
-              if (!noModel) {
-                props.handleSendMessage?.(event);
+              if (noModel) {
+                runtime.openCenter();
+                return;
               }
+
+              props.handleSendMessage?.(event);
             }
           }}
           value={props.input}
@@ -379,7 +382,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 attachedTerminalContexts.length > 0
               }
               isStreaming={props.isStreaming}
-              disabled={!props.providerList || props.providerList.length === 0 || (!props.isStreaming && noModel)}
+              disabled={!runtime && !props.providerList?.length}
               onClick={(event) => {
                 if (props.isStreaming) {
                   props.handleStop?.();
@@ -387,9 +390,12 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 }
 
                 if (props.input.length > 0 || props.uploadedFiles.length > 0 || attachedTerminalContexts.length > 0) {
-                  if (!noModel) {
-                    props.handleSendMessage?.(event);
+                  if (noModel) {
+                    runtime.openCenter();
+                    return;
                   }
+
+                  props.handleSendMessage?.(event);
                 }
               }}
             />
@@ -417,9 +423,15 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                   <option value="build">{runtime?.zh ? '构建' : 'Build'}</option>
                 </select>
                 {props.chatMode === 'build' && <ToolAccessMenu />}
-                {runtime?.connected && runtime.state !== 'ready' && (
-                  <button type="button" className="px-2 text-xs" onClick={runtime.openModels}>
-                    {runtime.zh ? '选择模型' : 'Choose model'}
+                {runtime && noModel && (
+                  <button type="button" className="px-2 text-xs" onClick={runtime.openCenter}>
+                    {runtime.connected
+                      ? runtime.zh
+                        ? '选择模型'
+                        : 'Choose model'
+                      : runtime.zh
+                        ? '重新连接'
+                        : 'Reconnect'}
                   </button>
                 )}
               </>

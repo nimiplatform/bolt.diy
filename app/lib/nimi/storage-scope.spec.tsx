@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { NimiAppScope } from '@nimiplatform/app-shell';
 import type { NimiLocalAppAssetRecord, NimiLocalAppAssetsClient } from '@nimiplatform/sdk/app';
 import type { JsonValue } from '@nimiplatform/sdk/types';
-import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,7 +12,7 @@ import {
   resetNimiStorageScopeForTests,
   type NimiStorageScope,
 } from './storage-scope';
-import { BoltRuntimeBoundary } from './workspace-access';
+import { BoltRuntimeBoundary, useBoltAccess } from './workspace-access';
 import { useIndexedDB } from '~/lib/hooks/useIndexedDB';
 import { deleteAllChats, getAllChats, getChatById, saveChat } from '~/lib/persistence/chats';
 import {
@@ -37,6 +37,7 @@ import {
 } from '~/lib/persistence/db';
 import { pluginDatabase, type InstalledPlugin } from '~/lib/plugins/database';
 import { ImportExportService } from '~/lib/services/importExportService';
+import { bindWorkspaceProfile, profileStore, updateProfile } from '~/lib/stores/profile';
 import { useToolAccessStore } from '~/lib/stores/toolAccess';
 
 const MAX_JSON_BYTES = 256 * 1024;
@@ -289,7 +290,7 @@ function createMockNimiShell(options: {
     };
     getSlotState: (slotId: string) => null;
     refreshSlots: () => Promise<void>;
-    openModelDrawer: () => void;
+    openCenter: (target: { section: string; slotId?: string }) => void;
   };
 
   el.ready = true;
@@ -306,7 +307,7 @@ function createMockNimiShell(options: {
   };
   el.getSlotState = () => null;
   el.refreshSlots = vi.fn(async () => undefined);
-  el.openModelDrawer = vi.fn();
+  el.openCenter = vi.fn();
 
   document.body.appendChild(el);
 
@@ -331,10 +332,30 @@ describe('bolt.diy Nimi-mediated storage', () => {
 
   afterEach(() => {
     cleanup();
+    bindWorkspaceProfile(null);
     resetNimiStorageScopeForTests();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
+  });
+
+  it('keeps local workspace profiles and exported preferences separate across identities', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    localStorage.setItem('bolt_profile', JSON.stringify({ username: 'Standalone' }));
+    bindWorkspaceProfile('first');
+    expect(profileStore.get().username).toBe('');
+    updateProfile({ username: 'Alice' });
+    expect((await ImportExportService.exportSettings()).core.bolt_profile.username).toBe('Alice');
+    bindWorkspaceProfile(null);
+    updateProfile({ username: 'Late update' });
+    bindWorkspaceProfile('second');
+    expect(profileStore.get().username).toBe('');
+    expect((await ImportExportService.exportSettings()).core.bolt_profile).toBeNull();
+    bindWorkspaceProfile('first');
+    expect(profileStore.get().username).toBe('Alice');
+    expect(JSON.parse(localStorage.getItem('bolt_profile')!).username).toBe('Standalone');
+    localStorage.removeItem('bolt_profile:first');
+    localStorage.removeItem('bolt_profile');
   });
 
   it('keeps the default boltHistory IndexedDB outside Nimi mode', async () => {
@@ -595,9 +616,18 @@ describe('bolt.diy Nimi-mediated storage', () => {
 
     const onReload = vi.fn();
 
+    function Composer() {
+      const access = useBoltAccess()!;
+      return (
+        <button data-testid="bolt-workspace" onClick={access.openCenter}>
+          {access.state}
+        </button>
+      );
+    }
+
     const { queryByTestId } = render(
       <BoltRuntimeBoundary onAccountSwitchReload={onReload}>
-        <div data-testid="bolt-workspace">Workspace</div>
+        <Composer />
       </BoltRuntimeBoundary>,
     );
 
@@ -642,6 +672,25 @@ describe('bolt.diy Nimi-mediated storage', () => {
       expect(queryByTestId('bolt-workspace')).not.toBeNull();
     });
     expect(getActiveNimiStorageScope()).toBe(aliceScope1.scope);
+
+    const composer = queryByTestId('bolt-workspace')!;
+    fireEvent.click(composer);
+    expect(shell.openCenter).toHaveBeenLastCalledWith({ section: 'models', slotId: 'main' });
+    act(() => {
+      shell.locale = 'zh';
+      shell.scope = null;
+      shell.snapshot = { ...shell.snapshot, runtime: { status: 'disconnected' } };
+      shell.dispatchEvent(new CustomEvent('nimi:disconnected'));
+    });
+    expect(queryByTestId('bolt-workspace')).toBe(composer);
+    expect(document.documentElement.lang).toBe('zh');
+    fireEvent.click(composer);
+    expect(shell.openCenter).toHaveBeenLastCalledWith({ section: 'account' });
+    act(() => {
+      shell.scope = aliceScope1.scope as unknown as NimiAppScope;
+      shell.snapshot = { ...shell.snapshot, runtime: { status: 'connected', scope: shell.scope } };
+      shell.dispatchEvent(new CustomEvent('nimi:scope-change'));
+    });
 
     const dbAlice = await openDatabase();
     expect(dbAlice).toBeDefined();

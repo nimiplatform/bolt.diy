@@ -1,4 +1,5 @@
 import { atom } from 'nanostores';
+import { isNimiMode } from '~/lib/nimi/storage-scope';
 
 export const DEFAULT_AVATARS = [
   { id: 'default', name: 'Default', src: '/avatars/default-avatar.svg' },
@@ -14,9 +15,11 @@ interface Profile {
   avatar: string;
 }
 
-const storedProfile = typeof window !== 'undefined' ? localStorage.getItem('bolt_profile') : null;
+export let workspaceProfileKey: string | null = null;
 
-function loadProfile(): Profile {
+function loadProfile(key: string | null): Profile {
+  const storedProfile = key && typeof window !== 'undefined' ? localStorage.getItem(key) : null;
+
   if (storedProfile) {
     try {
       const parsed = JSON.parse(storedProfile) as Partial<Profile>;
@@ -34,12 +37,27 @@ function loadProfile(): Profile {
   return { username: '', bio: '', avatar: DEFAULT_AVATAR };
 }
 
-export const profileStore = atom<Profile>(loadProfile());
+export const profileStore = atom<Profile>(loadProfile(isNimiMode() ? null : 'bolt_profile'));
+
+export function bindWorkspaceProfile(identity: string | null) {
+  const key = identity && `bolt_profile:${identity}`;
+
+  if (workspaceProfileKey !== key) {
+    workspaceProfileKey = key;
+    profileStore.set(loadProfile(key));
+  }
+}
 
 export const updateProfile = (updates: Partial<Profile>) => {
+  const key = isNimiMode() ? workspaceProfileKey : 'bolt_profile';
+
+  if (!key) {
+    return;
+  }
+
   profileStore.set({ ...profileStore.get(), ...updates });
 
   if (typeof window !== 'undefined') {
-    localStorage.setItem('bolt_profile', JSON.stringify(profileStore.get()));
+    localStorage.setItem(key, JSON.stringify(profileStore.get()));
   }
 };

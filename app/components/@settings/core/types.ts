@@ -88,7 +88,7 @@ export const TAB_LABELS: Record<TabType, string> = {
 };
 
 export const categoryLabels: Record<SettingCategory, string> = {
-  profile: 'Profile & Account',
+  profile: import.meta.env.BOLT_NIMI ? 'Local profile' : 'Profile & Account',
   file_sharing: 'File Sharing',
   connectivity: 'Connectivity',
   system: 'System',

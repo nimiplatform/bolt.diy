@@ -10,10 +10,11 @@ import {
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { bindNimiStorageScope, canAdmitNimiIdentity, clearNimiStorageScope } from '~/lib/nimi/storage-scope';
 import { invalidateChatCache } from '~/lib/persistence/chatCache';
+import { bindWorkspaceProfile } from '~/lib/stores/profile';
 import { useToolAccessStore } from '~/lib/stores/toolAccess';
 
 type ModelState = 'checking' | 'unconfigured' | 'unavailable' | 'ready';
-type Access = { connected: boolean; state: ModelState; openModels: () => void; zh: boolean };
+type Access = { connected: boolean; state: ModelState; openCenter: () => void; zh: boolean };
 
 const MAIN_SLOT_ID = 'main';
 const READY_POSTURES = new Set(['local-configured', 'cloud-configured', 'external-configured']);
@@ -98,6 +99,7 @@ export function BoltRuntimeBoundary({
 
     const triggerAccountSwitchReload = () => {
       clearNimiStorageScope(true);
+      bindWorkspaceProfile(null);
       invalidateChatCache();
       setWorkspaceReady(false);
 
@@ -112,6 +114,7 @@ export function BoltRuntimeBoundary({
       shellRef.current = current;
       setShell(current);
       setLocale(current.locale);
+      document.documentElement.lang = current.locale;
 
       const activeScope = readActiveScope(current);
       setScope(activeScope);
@@ -140,12 +143,14 @@ export function BoltRuntimeBoundary({
           return;
         }
 
+        bindWorkspaceProfile(identity.viewKey);
         setWorkspaceReady(true);
       } else {
         const shouldRetire = identity.status === 'signed-out' || identity.status === 'unavailable';
         clearNimiStorageScope(shouldRetire);
 
         if (shouldRetire) {
+          bindWorkspaceProfile(null);
           invalidateChatCache();
         }
 
@@ -173,6 +178,7 @@ export function BoltRuntimeBoundary({
     };
     const onRevoked = () => {
       clearNimiStorageScope(true);
+      bindWorkspaceProfile(null);
       invalidateChatCache();
       setWorkspaceReady(false);
     };
@@ -250,16 +256,18 @@ export function BoltRuntimeBoundary({
     };
   }, [shell, scope]);
 
-  const openModels = useCallback(() => {
+  const openCenter = useCallback(() => {
     const current = shellRef.current ?? getNimiShell();
-    current?.openModelDrawer(MAIN_SLOT_ID);
+    current?.openCenter(
+      readActiveScope(current) ? { section: 'models', slotId: MAIN_SLOT_ID } : { section: 'account' },
+    );
   }, []);
 
   const connected = Boolean(scope && !scope.signal.aborted);
   const state = connected ? resolveModelState(slotState, checkedScope === scope) : 'checking';
 
   return (
-    <BoltAccess.Provider value={{ connected, state, openModels, zh: locale === 'zh' }}>
+    <BoltAccess.Provider value={{ connected, state, openCenter, zh: locale === 'zh' }}>
       {workspaceReady ? children : null}
     </BoltAccess.Provider>
   );

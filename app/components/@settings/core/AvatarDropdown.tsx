@@ -12,13 +12,14 @@ interface AvatarDropdownProps {
 
 export const AvatarDropdown = ({ onSelectTab, onOpenDocs }: AvatarDropdownProps) => {
   const profile = useStore(profileStore) as Profile;
+  const name = profile?.username?.trim() || (import.meta.env.BOLT_NIMI ? 'Local profile' : 'Guest User');
 
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <motion.button
           type="button"
-          aria-label={`Open profile menu for ${profile?.username || 'Guest User'}`}
+          aria-label={`Open profile menu for ${name}`}
           className="flex h-12 w-full min-w-0 items-center justify-start gap-3 rounded-lg bg-transparent px-2 text-left transition-colors hover:bg-bolt-elements-background-depth-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
           whileHover={{ scale: 1.02 }}
           whileTap={{ scale: 0.98 }}
@@ -32,9 +33,7 @@ export const AvatarDropdown = ({ onSelectTab, onOpenDocs }: AvatarDropdownProps)
               decoding="sync"
             />
           </span>
-          <span className="min-w-0 truncate text-sm font-medium text-bolt-elements-textPrimary">
-            {profile?.username?.trim() || 'Guest User'}
-          </span>
+          <span className="min-w-0 truncate text-sm font-medium text-bolt-elements-textPrimary">{name}</span>
         </motion.button>
       </DropdownMenu.Trigger>
 
@@ -67,9 +66,7 @@ export const AvatarDropdown = ({ onSelectTab, onOpenDocs }: AvatarDropdownProps)
               />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="font-medium text-sm text-gray-900 dark:text-white truncate">
-                {profile?.username || 'Guest User'}
-              </div>
+              <div className="font-medium text-sm text-gray-900 dark:text-white truncate">{name}</div>
               {profile?.bio && <div className="text-xs text-gray-500 dark:text-gray-400 truncate">{profile.bio}</div>}
             </div>
           </div>
@@ -87,7 +84,7 @@ export const AvatarDropdown = ({ onSelectTab, onOpenDocs }: AvatarDropdownProps)
             onClick={() => onSelectTab('profile')}
           >
             <div className="i-ph:user-circle w-4 h-4 text-gray-400 group-hover:text-purple-500 dark:group-hover:text-purple-400 transition-colors" />
-            Edit Profile
+            {import.meta.env.BOLT_NIMI ? 'Edit local profile' : 'Edit Profile'}
           </DropdownMenu.Item>
 
           <DropdownMenu.Item

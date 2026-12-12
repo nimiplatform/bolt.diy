@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router';
 import { toast } from 'react-toastify';
 import { BaseChat } from './BaseChat';
 import { shouldContinueAfterToolResults } from './toolActivity';
+import { useChatSubmission } from './useChatSubmission';
 import type { ElementInfo } from '~/components/workbench/Inspector';
 import { API_KEYS_UPDATED_EVENT, type ApiKeysUpdatedDetail } from '~/lib/api/apiKeys';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
@@ -1055,9 +1056,15 @@ export const ChatImpl = memo(
       );
     };
 
+    const { ensureReady, append } = useChatSubmission(runtime, sendChatMessage, () => {
+      // The transport can read settings before React commits the mode change.
+      requestSettingsRef.current = { ...requestSettingsRef.current, chatMode: 'build', agentMode: true };
+      setChatMode('build');
+      setAgentMode(true);
+    });
+
     const sendMessage = async (_event: React.UIEvent, messageInput?: string) => {
-      if (runtime && (!runtime.connected || runtime.state !== 'ready')) {
-        runtime.openModels();
+      if (!ensureReady()) {
         return;
       }
 
@@ -1293,8 +1300,6 @@ export const ChatImpl = memo(
       setProvider(newProvider);
       setSecureCookie('selectedProvider', newProvider.name, { expires: 30 });
     };
-
-    const append = useCallback((message: UIMessage) => sendChatMessage(message), [sendChatMessage]);
 
     const displayMessages = useMemo(
       () =>

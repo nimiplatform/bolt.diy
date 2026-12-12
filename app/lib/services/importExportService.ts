@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
 import { isNimiMode } from '~/lib/nimi/storage-scope';
 import { getAllChats, deleteChat, deleteAllChats } from '~/lib/persistence/chats';
+import { workspaceProfileKey } from '~/lib/stores/profile';
 import { THEMES } from '~/types/theme';
 
 // A settings file can contain a subset of these groups. Never copy the origin's cookies or arbitrary storage.
@@ -47,10 +48,15 @@ const settingsFile = z
   .partial()
   .refine((groups) => Object.keys(groups).length > 0);
 
+function preferenceKey(key: string) {
+  return key === 'bolt_profile' ? workspaceProfileKey : key;
+}
+
 function exportPreferences() {
   const groups = Object.entries(preferences).map(([group, schema]) => {
     const entries = Object.keys(schema.shape).map((key) => {
-      const raw = localStorage.getItem(key);
+      const storageKey = preferenceKey(key);
+      const raw = storageKey && localStorage.getItem(storageKey);
 
       return [key, raw === null || key.startsWith('bolt_theme') ? raw : JSON.parse(raw)];
     });
@@ -70,10 +76,16 @@ function importPreferences(data: unknown) {
 
   for (const group of Object.values(parsed.data)) {
     for (const [key, value] of Object.entries(group)) {
+      const storageKey = preferenceKey(key);
+
+      if (!storageKey) {
+        throw new Error('Reconnect before importing a workspace profile.');
+      }
+
       if (value === null) {
-        localStorage.removeItem(key);
+        localStorage.removeItem(storageKey);
       } else {
-        localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+        localStorage.setItem(storageKey, typeof value === 'string' ? value : JSON.stringify(value));
       }
     }
   }
@@ -369,7 +381,11 @@ export class ImportExportService {
     if (isNimiMode()) {
       for (const group of Object.values(preferences)) {
         for (const key of Object.keys(group.shape)) {
-          localStorage.removeItem(key);
+          const storageKey = preferenceKey(key);
+
+          if (storageKey) {
+            localStorage.removeItem(storageKey);
+          }
         }
       }
 

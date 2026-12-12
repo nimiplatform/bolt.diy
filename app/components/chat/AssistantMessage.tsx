@@ -1,8 +1,8 @@
-import type { UIMessage } from 'ai';
 import { memo, Fragment } from 'react';
 import { Markdown } from './Markdown';
 import { ThinkingDetails } from './Thinking';
 import { ToolInvocations } from './ToolInvocations';
+import type { ChatAppend } from './useChatSubmission';
 import Popover from '~/components/ui/Popover';
 import WithTooltip from '~/components/ui/Tooltip';
 import {
@@ -24,7 +24,7 @@ interface AssistantMessageProps {
   messageId?: string;
   onRewind?: (messageId: string) => void;
   onFork?: (messageId: string) => void;
-  append?: (message: UIMessage) => void;
+  append?: ChatAppend;
   chatMode?: 'discuss' | 'build';
   setChatMode?: (mode: 'discuss' | 'build') => void;
   model?: string;

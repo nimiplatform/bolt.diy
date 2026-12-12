@@ -5,6 +5,7 @@ import { toast } from 'react-toastify';
 import { AssistantMessage } from './AssistantMessage';
 import { isModelThinking, ThinkingIndicator } from './Thinking';
 import { UserMessage } from './UserMessage';
+import type { ChatAppend } from './useChatSubmission';
 import { forkChat } from '~/lib/persistence/db';
 import { getMessageText, hasMessageFlag } from '~/lib/persistence/messageMigration';
 import { db, chatId } from '~/lib/persistence/useChatHistory';
@@ -26,7 +27,7 @@ interface MessagesProps {
   isStreaming?: boolean;
   messages?: DisplayMessage[];
   archivedMessages?: UIMessage[];
-  append?: (message: UIMessage) => void;
+  append?: ChatAppend;
   chatMode?: 'discuss' | 'build';
   setChatMode?: (mode: 'discuss' | 'build') => void;
   model?: string;
