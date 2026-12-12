@@ -5,6 +5,7 @@ import { EditorStore } from './editor';
 import { FilesStore, type FileMap } from './files';
 import { PreviewsStore } from './previews';
 import { TerminalStore } from './terminal';
+import { useToolAccessStore } from './toolAccess';
 import type { EditorDocument, ScrollPosition } from '~/components/editor/codemirror/CodeMirrorEditor';
 import { description } from '~/lib/persistence';
 import { ActionRunner } from '~/lib/runtime/action-runner';
@@ -237,6 +238,10 @@ export class WorkbenchStore {
      * Invalidate streamed callbacks immediately, then let any filesystem work
      * already in progress finish before clearing the container.
      */
+    if (import.meta.env.BOLT_NIMI) {
+      useToolAccessStore.getState().setMode('ask-for-all');
+    }
+
     this.#actionGeneration++;
     this.projectGeneration.set(this.projectGeneration.get() + 1);
 

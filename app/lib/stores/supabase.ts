@@ -52,6 +52,7 @@ export interface SupabaseConnectionState {
 }
 
 const storage =
+  !import.meta.env.BOLT_NIMI &&
   typeof globalThis !== 'undefined' &&
   typeof globalThis.localStorage !== 'undefined' &&
   typeof globalThis.localStorage.getItem === 'function'

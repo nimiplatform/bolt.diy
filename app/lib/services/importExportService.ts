@@ -1,7 +1,83 @@
 import { type UIMessage } from 'ai';
 import Cookies from 'js-cookie';
+import { z } from 'zod';
 import { removeSecureCookie, setSecureCookie } from '~/lib/api/secure-cookies';
-import { getAllChats, deleteChat } from '~/lib/persistence/chats';
+import { isNimiMode } from '~/lib/nimi/storage-scope';
+import { getAllChats, deleteChat, deleteAllChats } from '~/lib/persistence/chats';
+import { THEMES } from '~/types/theme';
+
+// A settings file can contain a subset of these groups. Never copy the origin's cookies or arbitrary storage.
+const theme = z.enum(['dark', ...THEMES.map(({ id }) => id)]).nullable();
+
+const preferences = {
+  core: z.strictObject({
+    bolt_profile: z.object({ username: z.string(), bio: z.string(), avatar: z.string() }).partial().nullable(),
+    bolt_user_profile: z
+      .object({
+        notifications: z.boolean(),
+        language: z.string(),
+        timezone: z.string(),
+        theme: z.string(),
+      })
+      .partial()
+      .nullable(),
+  }),
+  ui: z.strictObject({
+    bolt_theme: theme,
+    bolt_theme_dark: theme,
+    bolt_theme_light: theme,
+    bolt_interface_options: z
+      .object({
+        accentIntensity: z.number(),
+        cornerRadius: z.enum(['sharp', 'soft', 'round']),
+        compactMode: z.boolean(),
+        animatedTransitions: z.boolean(),
+      })
+      .partial()
+      .nullable(),
+  }),
+  features: z.strictObject({
+    isEventLogsEnabled: z.boolean().nullable(),
+    isDeveloperMode: z.boolean().nullable(),
+  }),
+};
+
+const settingsFile = z
+  .strictObject(preferences)
+  .partial()
+  .refine((groups) => Object.keys(groups).length > 0);
+
+function exportPreferences() {
+  const groups = Object.entries(preferences).map(([group, schema]) => {
+    const entries = Object.keys(schema.shape).map((key) => {
+      const raw = localStorage.getItem(key);
+
+      return [key, raw === null || key.startsWith('bolt_theme') ? raw : JSON.parse(raw)];
+    });
+
+    return [group, Object.fromEntries(entries)];
+  });
+
+  return settingsFile.parse(Object.fromEntries(groups));
+}
+
+function importPreferences(data: unknown) {
+  const parsed = settingsFile.safeParse(data);
+
+  if (!parsed.success) {
+    throw new Error('Choose a bolt.diy settings file with profile, interface or feature preferences only.');
+  }
+
+  for (const group of Object.values(parsed.data)) {
+    for (const [key, value] of Object.entries(group)) {
+      if (value === null) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+      }
+    }
+  }
+}
 
 interface ExtendedMessage extends UIMessage {
   name?: string;
@@ -58,6 +134,10 @@ export class ImportExportService {
    * @returns A promise that resolves to the settings data
    */
   static async exportSettings(): Promise<any> {
+    if (isNimiMode()) {
+      return exportPreferences();
+    }
+
     try {
       // Get all cookies
       const allCookies = Cookies.get();
@@ -180,6 +260,11 @@ export class ImportExportService {
    * @param importedData The imported data
    */
   static async importSettings(importedData: any): Promise<void> {
+    if (isNimiMode()) {
+      importPreferences(importedData);
+      return;
+    }
+
     // Check if this is the new comprehensive format (v2.0)
     const isNewFormat = importedData._meta?.version === '2.0';
 
@@ -281,6 +366,16 @@ export class ImportExportService {
    * @param db The IndexedDB database instance
    */
   static async resetAllSettings(db: IDBDatabase): Promise<void> {
+    if (isNimiMode()) {
+      for (const group of Object.values(preferences)) {
+        for (const key of Object.keys(group.shape)) {
+          localStorage.removeItem(key);
+        }
+      }
+
+      return;
+    }
+
     // 1. Clear all localStorage items related to application settings
     const localStorageKeysToPreserve: string[] = ['debug_mode']; // Keys to preserve if needed
 
@@ -343,6 +438,11 @@ export class ImportExportService {
    * @param db The IndexedDB database instance
    */
   static async deleteAllChats(db: IDBDatabase): Promise<void> {
+    if (isNimiMode()) {
+      await deleteAllChats(db);
+      return;
+    }
+
     // Clear chat history from localStorage
     localStorage.removeItem('bolt_chat_history');
 

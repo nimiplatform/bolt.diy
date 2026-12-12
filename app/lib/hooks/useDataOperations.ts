@@ -2,7 +2,6 @@ import { generateId } from 'ai';
 import { useState, useCallback } from 'react';
 import { toast } from 'react-toastify';
 import { setSecureCookie } from '~/lib/api/secure-cookies';
-import { useIndexedDB } from '~/lib/hooks/useIndexedDB';
 import { getAllChats, getChatById, saveChat } from '~/lib/persistence/chats';
 import { ImportExportService } from '~/lib/services/importExportService';
 
@@ -27,10 +26,7 @@ interface UseDataOperationsProps {
    */
   onResetChats?: () => void;
 
-  /**
-   * Custom database instance (optional)
-   */
-  customDb?: IDBDatabase;
+  db: IDBDatabase | null;
 }
 
 /**
@@ -41,12 +37,8 @@ export function useDataOperations({
   onReloadChats,
   onResetSettings,
   onResetChats,
-  customDb,
-}: UseDataOperationsProps = {}) {
-  const { db: defaultDb } = useIndexedDB();
-
-  // Use the custom database if provided, otherwise use the default
-  const db = customDb || defaultDb;
+  db,
+}: UseDataOperationsProps) {
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isResetting, setIsResetting] = useState(false);

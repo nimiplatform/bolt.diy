@@ -37,6 +37,10 @@ export const useConnectionStatus = () => {
   };
 
   useEffect(() => {
+    if (import.meta.env.BOLT_NIMI) {
+      return undefined;
+    }
+
     // Check immediately and then every 10 seconds
     checkStatus();
 
@@ -47,12 +51,10 @@ export const useConnectionStatus = () => {
 
   const acknowledgeIssue = () => {
     setAcknowledgedIssue(currentIssue);
-    setAcknowledgedIssue(currentIssue);
     setHasConnectionIssues(false);
   };
 
   const resetAcknowledgment = () => {
-    setAcknowledgedIssue(null);
     setAcknowledgedIssue(null);
     checkStatus();
   };

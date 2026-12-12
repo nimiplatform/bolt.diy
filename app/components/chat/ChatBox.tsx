@@ -149,6 +149,10 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
     }));
 
   React.useEffect(() => {
+    if (import.meta.env.BOLT_NIMI) {
+      return;
+    }
+
     if (mcpSettings.connectorEnabled.supabase && !supabaseConnected && supabaseServerAvailable === undefined) {
       void checkSupabaseServerCredential();
     }

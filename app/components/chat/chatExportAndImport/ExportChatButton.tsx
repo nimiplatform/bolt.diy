@@ -1,8 +1,38 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { useState } from 'react';
+import { toast } from 'react-toastify';
 import { workbenchStore } from '~/lib/stores/workbench';
 import { classNames } from '~/utils/classNames';
 
-export const ExportChatButton = ({ exportChat }: { exportChat?: () => void }) => {
+const itemClass =
+  'cursor-pointer flex items-center w-full px-4 py-2 text-sm text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive gap-2 rounded-md group relative data-[disabled]:opacity-50';
+
+export const ExportChatButton = ({ exportChat, streaming }: { exportChat?: () => void; streaming: boolean }) => {
+  const [saving, setSaving] = useState(false);
+
+  async function saveToFolder() {
+    setSaving(true);
+
+    try {
+      const folder = await window.showDirectoryPicker();
+
+      if (!window.confirm('Save text files to “' + folder.name + '”? This replaces files with the same names.')) {
+        return;
+      }
+
+      const files = await workbenchStore.syncFiles(folder);
+      toast.success('Saved ' + files.length + (files.length === 1 ? ' text file.' : ' text files.'));
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return;
+      }
+
+      toast.error('Could not save to this folder. Choose a writable folder or use Download Code.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="flex border border-bolt-elements-borderColor rounded-md overflow-hidden">
       <DropdownMenu.Root>
@@ -22,26 +52,22 @@ export const ExportChatButton = ({ exportChat }: { exportChat?: () => void }) =>
           sideOffset={5}
           align="end"
         >
-          <DropdownMenu.Item
-            className={classNames(
-              'cursor-pointer flex items-center w-auto px-4 py-2 text-sm text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive gap-2 rounded-md group relative',
-            )}
-            onClick={() => {
-              workbenchStore.downloadZip();
-            }}
-          >
-            <div className="i-ph:code size-4.5"></div>
+          <DropdownMenu.Item className={itemClass} onSelect={() => void workbenchStore.downloadZip()}>
+            <div className="i-ph:code size-4.5" />
             <span>Download Code</span>
           </DropdownMenu.Item>
-          <DropdownMenu.Item
-            className={classNames(
-              'cursor-pointer flex items-center w-full px-4 py-2 text-sm text-bolt-elements-textPrimary hover:bg-bolt-elements-item-backgroundActive gap-2 rounded-md group relative',
-            )}
-            onClick={() => exportChat?.()}
-          >
-            <div className="i-ph:chat size-4.5"></div>
-            <span>Export Chat</span>
-          </DropdownMenu.Item>
+          {typeof window.showDirectoryPicker === 'function' && (
+            <DropdownMenu.Item className={itemClass} onSelect={saveToFolder} disabled={saving || streaming}>
+              <div className="i-ph:folder size-4.5" />
+              <span>{saving ? 'Saving…' : 'Save to folder…'}</span>
+            </DropdownMenu.Item>
+          )}
+          {exportChat && (
+            <DropdownMenu.Item className={itemClass} onSelect={exportChat}>
+              <div className="i-ph:chat size-4.5" />
+              <span>Export Chat</span>
+            </DropdownMenu.Item>
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>

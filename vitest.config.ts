@@ -23,8 +23,8 @@
  * into DOM_TESTS rather than to widen the node setup.
  */
 
-import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
 
 /**
  * Tests that need a DOM.
@@ -40,6 +40,7 @@ const DOM_TESTS = [
   'app/routes.spec.tsx',
   'app/components/chat/Artifact.spec.tsx',
   'app/components/chat/ImportZipButton.spec.tsx',
+  'app/components/chat/chatExportAndImport/ExportChatButton.spec.tsx',
   'app/components/workbench/WorkbenchReopenButton.spec.tsx',
   'app/lib/hooks/useMessageParser.spec.ts',
   'app/lib/persistence/useChatHistory.spec.tsx',
@@ -104,6 +105,7 @@ export const NODE_PROJECT = {
     '**/tests/integration/**/*.{test,spec}.{ts,tsx,js,jsx}',
     '**/tests/performance/**/*.perf.test.{ts,tsx,js,jsx}',
   ],
+
   /*
    * Invert the DOM list. Vitest's `exclude` wins over `include`, so subtracting
    * here is what keeps `DOM_TESTS` out of this project.
@@ -137,11 +139,17 @@ export default defineConfig({
           {
             name: 'vitest-virtual-uno-css',
             resolveId(id: string) {
-              if (id === 'virtual:uno.css') return '\0virtual:uno.css';
+              if (id === 'virtual:uno.css') {
+                return '\0virtual:uno.css';
+              }
+
               return undefined;
             },
             load(id: string) {
-              if (id === '\0virtual:uno.css') return '';
+              if (id === '\0virtual:uno.css') {
+                return '';
+              }
+
               return undefined;
             },
           },

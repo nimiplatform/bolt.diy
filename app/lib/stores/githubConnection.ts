@@ -56,7 +56,7 @@ function initializeConnection() {
 }
 
 // Initialize on module load (client-side only)
-if (typeof window !== 'undefined') {
+if (!import.meta.env.BOLT_NIMI && typeof window !== 'undefined') {
   initializeConnection();
 }
 

@@ -4,7 +4,13 @@ import { classNames } from '~/utils/classNames';
 
 const MODES: Array<{ id: ToolAccessMode; label: string; description: string }> = [
   { id: 'ask-for-all', label: 'Ask For All', description: 'Ask before running each tool' },
-  { id: 'full-access', label: 'Full Access', description: 'Run tools without asking each time' },
+  {
+    id: 'full-access',
+    label: 'Full Access',
+    description: import.meta.env.BOLT_NIMI
+      ? 'Run project tools without asking until you switch projects or reconnect'
+      : 'Run tools without asking each time',
+  },
 ];
 
 export function ToolAccessMenu() {

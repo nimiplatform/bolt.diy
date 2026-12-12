@@ -122,7 +122,7 @@ const getInitialProviderSettings = (): ProviderSetting => {
 
 // Auto-enable providers that are configured on the server
 const autoEnableConfiguredProviders = async () => {
-  if (!isBrowser) {
+  if (!isBrowser || import.meta.env.BOLT_NIMI) {
     return;
   }
 
@@ -189,13 +189,13 @@ const autoEnableConfiguredProviders = async () => {
   }
 };
 
-export const providersStore = map<ProviderSetting>(getInitialProviderSettings());
+export const providersStore = map<ProviderSetting>(import.meta.env.BOLT_NIMI ? {} : getInitialProviderSettings());
 
 // Export the auto-enable function for use in components
 export const initializeProviders = autoEnableConfiguredProviders;
 
 // Initialize providers when the module loads (in browser only)
-if (isBrowser) {
+if (isBrowser && !import.meta.env.BOLT_NIMI) {
   // Use a small delay to ensure DOM and other resources are ready
   setTimeout(() => {
     autoEnableConfiguredProviders();

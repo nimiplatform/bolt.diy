@@ -4,7 +4,9 @@ import { logStore } from './logs';
 import type { NetlifyConnection, NetlifyConnectionState, NetlifyUser } from '~/types/netlify';
 
 // Initialize with stored connection or environment variable
-const storedConnection = typeof window !== 'undefined' ? localStorage.getItem('netlify_connection') : null;
+const storedConnection =
+  !import.meta.env.BOLT_NIMI && typeof window !== 'undefined' ? localStorage.getItem('netlify_connection') : null;
+
 const envToken = import.meta.env.VITE_NETLIFY_ACCESS_TOKEN;
 console.log('Netlify store: envToken loaded:', envToken ? '[TOKEN_EXISTS]' : '[NO_TOKEN]');
 

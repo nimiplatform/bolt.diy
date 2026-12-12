@@ -5,7 +5,7 @@ export type ToolAccessMode = 'full-access' | 'ask-for-all';
 const TOOL_ACCESS_MODE_KEY = 'tool_access_mode';
 
 function getInitialMode(): ToolAccessMode {
-  if (typeof window === 'undefined') {
+  if (import.meta.env.BOLT_NIMI || typeof window === 'undefined') {
     return 'ask-for-all';
   }
 
@@ -20,7 +20,7 @@ type ToolAccessStore = {
 export const useToolAccessStore = create<ToolAccessStore>((set) => ({
   mode: getInitialMode(),
   setMode: (mode) => {
-    if (typeof window !== 'undefined') {
+    if (!import.meta.env.BOLT_NIMI && typeof window !== 'undefined') {
       window.localStorage.setItem(TOOL_ACCESS_MODE_KEY, mode);
     }
 

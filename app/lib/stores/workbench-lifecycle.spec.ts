@@ -1,6 +1,7 @@
 import { atom, map } from 'nanostores';
 import { describe, expect, it, vi } from 'vitest';
 import { FilesStore } from './files';
+import { useToolAccessStore } from './toolAccess';
 import type { ArtifactState } from './workbench';
 import { WorkbenchStore } from './workbench';
 import type { ActionCallbackData } from '~/lib/runtime/message-parser';
@@ -120,6 +121,19 @@ describe('WorkbenchStore view selection', () => {
     store.selectWorkbenchView('preview');
     expect(store.currentView.get()).toBe('preview');
     expect(store.userSelectedView.get()).toBe('diff');
+  });
+
+  it('requires approval again when the user switches projects', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    try {
+      const store = new WorkbenchStore();
+      useToolAccessStore.getState().setMode('full-access');
+      await store.resetWorkbench();
+      expect(useToolAccessStore.getState().mode).toBe('ask-for-all');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('clears the user choice and opens the code view on reset', async () => {

@@ -56,8 +56,9 @@ const NAV_GROUPS: { label: string; tabs: TabType[] }[] = [
   { label: 'Extensions', tabs: ['plugins'] },
 ];
 
-const supportedDesktopTab = (tab: string) =>
-  !import.meta.env.BOLT_NIMI || !['local-providers', 'cloud-providers', 'connectors', 'mcp', 'plugins'].includes(tab);
+const supportedTab = (tab: string) =>
+  !import.meta.env.BOLT_NIMI ||
+  ['profile', 'settings', 'features', 'data', 'notifications', 'event-logs'].includes(tab);
 
 export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) => {
   // State
@@ -94,7 +95,7 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
     // Optimize user mode tab filtering
     return tabConfiguration.userTabs
       .filter((tab) => {
-        if (!tab?.id || !supportedDesktopTab(tab.id)) {
+        if (!tab?.id || !supportedTab(tab.id)) {
           return false;
         }
 
@@ -115,7 +116,7 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
       setLoadingTab(null);
     } else {
       // When opening, set initial tab if provided
-      if (initialTab) {
+      if (initialTab && supportedTab(initialTab)) {
         setActiveTab(initialTab);
         setLoadingTab(null);
 
@@ -137,7 +138,7 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
 
   // Handlers
   const getTabComponent = (tabId: TabType) => {
-    if (!supportedDesktopTab(tabId)) {
+    if (!supportedTab(tabId)) {
       return null;
     }
 
@@ -253,7 +254,7 @@ export const ControlPanel = ({ open, onClose, initialTab }: ControlPanelProps) =
   const navigationTabs = NAV_GROUPS.map((group) => ({
     ...group,
     tabs: group.tabs.filter(
-      (id) => supportedDesktopTab(id) && (id !== 'notifications' || profile?.preferences?.notifications !== false),
+      (id) => supportedTab(id) && (id !== 'notifications' || profile?.preferences?.notifications !== false),
     ),
   }));
 

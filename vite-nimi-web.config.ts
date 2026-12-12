@@ -25,6 +25,9 @@ export default defineConfig(({ mode }) => ({
     UnoCSS(),
     nodePolyfills({ include: ['path', 'buffer', 'process'] }),
   ],
+
+  // This renderer gets its model and workspace from the shell, never from VITE_* connector credentials.
+  envPrefix: [],
   define: {
     'import.meta.env.BOLT_NIMI': 'true',
     'import.meta.env.BOLT_NIMI_WEB': 'true',

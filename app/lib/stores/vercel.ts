@@ -7,7 +7,8 @@ import type { VercelConnectionState } from '~/types/vercel';
 const envToken = import.meta.env?.VITE_VERCEL_ACCESS_TOKEN;
 
 // Initialize with stored connection or defaults
-const storedConnection = typeof window !== 'undefined' ? localStorage.getItem('vercel_connection') : null;
+const storedConnection =
+  !import.meta.env.BOLT_NIMI && typeof window !== 'undefined' ? localStorage.getItem('vercel_connection') : null;
 
 let initialConnection: VercelConnectionState;
 

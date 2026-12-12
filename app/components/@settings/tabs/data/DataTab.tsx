@@ -10,36 +10,34 @@ import { getAllChats, type Chat } from '~/lib/persistence/chats';
 import { openDatabase } from '~/lib/persistence/db';
 import { classNames } from '~/utils/classNames';
 
-// Create a custom hook to connect to the boltHistory database
 function useBoltHistoryDB() {
   const [db, setDb] = useState<IDBDatabase | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
 
   useEffect(() => {
-    const initDB = async () => {
-      try {
-        setIsLoading(true);
+    let closed = false;
+    let opened: IDBDatabase | undefined;
 
-        const database = await openDatabase();
-        setDb(database || null);
-        setIsLoading(false);
-      } catch (err) {
-        setError(err instanceof Error ? err : new Error('Unknown error initializing database'));
-        setIsLoading(false);
-      }
-    };
+    openDatabase()
+      .then((database) => {
+        if (closed) {
+          database?.close();
+          return;
+        }
 
-    initDB();
+        opened = database;
+        setDb(database ?? null);
+      })
+      .catch(() => toast.error('Could not open chat history.'))
+      .finally(() => setIsLoading(false));
 
     return () => {
-      if (db) {
-        db.close();
-      }
+      closed = true;
+      opened?.close();
     };
   }, []);
 
-  return { db, isLoading, error };
+  return { db, isLoading };
 }
 
 // Extend the Chat interface to include the missing properties
@@ -88,7 +86,7 @@ export function DataTab() {
   const [showChatsSelection, setShowChatsSelection] = useState(false);
 
   // State for settings categories and available chats
-  const [settingsCategories] = useState<SettingsCategory[]>([
+  const settingsCategories: SettingsCategory[] = [
     { id: 'core', label: 'Core Settings', description: 'User profile and main settings' },
     { id: 'providers', label: 'Providers', description: 'API keys and provider configurations' },
     { id: 'features', label: 'Features', description: 'Feature flags and settings' },
@@ -96,7 +94,7 @@ export function DataTab() {
     { id: 'connections', label: 'Connections', description: 'External service connections' },
     { id: 'debug', label: 'Debug', description: 'Debug settings and logs' },
     { id: 'updates', label: 'Updates', description: 'Update settings and notifications' },
-  ]);
+  ].filter(({ id }) => !import.meta.env.BOLT_NIMI || ['core', 'features', 'ui'].includes(id));
 
   const [availableChats, setAvailableChats] = useState<ExtendedChat[]>([]);
   const [chatItems, setChatItems] = useState<ChatItem[]>([]);
@@ -118,7 +116,7 @@ export function DataTab() {
     handleDownloadTemplate,
     handleImportAPIKeys,
   } = useDataOperations({
-    customDb: db || undefined, // Pass the boltHistory database, converting null to undefined
+    db,
     onReloadSettings: () => window.location.reload(),
     onReloadChats: () => {
       // Reload chats after reset
@@ -131,7 +129,13 @@ export function DataTab() {
         });
       }
     },
-    onResetSettings: () => setShowResetInlineConfirm(false),
+    onResetSettings: () => {
+      setShowResetInlineConfirm(false);
+
+      if (import.meta.env.BOLT_NIMI) {
+        window.location.reload();
+      }
+    },
     onResetChats: () => setShowDeleteInlineConfirm(false),
   });
 
@@ -218,13 +222,15 @@ export function DataTab() {
     <div className="space-y-12">
       {/* Hidden file inputs */}
       <input ref={fileInputRef} type="file" accept=".json" onChange={handleFileInputChange} className="hidden" />
-      <input
-        ref={apiKeyFileInputRef}
-        type="file"
-        accept=".json"
-        onChange={handleAPIKeyFileInputChange}
-        className="hidden"
-      />
+      {!import.meta.env.BOLT_NIMI && (
+        <input
+          ref={apiKeyFileInputRef}
+          type="file"
+          accept=".json"
+          onChange={handleAPIKeyFileInputChange}
+          className="hidden"
+        />
+      )}
       <input
         ref={chatFileInputRef}
         type="file"
@@ -238,7 +244,11 @@ export function DataTab() {
         isOpen={showResetInlineConfirm}
         onClose={() => setShowResetInlineConfirm(false)}
         title="Reset All Settings?"
-        description="This will reset all your settings to their default values. This action cannot be undone."
+        description={
+          import.meta.env.BOLT_NIMI
+            ? 'Reset your profile and preferences on this device? Chats and projects will be kept. Save your work before the page reloads.'
+            : 'This will reset all your settings to their default values. This action cannot be undone.'
+        }
         confirmLabel="Reset Settings"
         cancelLabel="Cancel"
         variant="destructive"
@@ -259,16 +269,18 @@ export function DataTab() {
         onConfirm={handleResetChatsWithState}
       />
 
-      <ConfirmationDialog
-        isOpen={showDeleteAPIKeysConfirm}
-        onClose={() => setShowDeleteAPIKeysConfirm(false)}
-        title="Delete All API Keys?"
-        description="This permanently removes API keys saved in this browser. Keys provided through environment variables are not affected."
-        confirmLabel="Delete All API Keys"
-        cancelLabel="Cancel"
-        variant="destructive"
-        onConfirm={handleDeleteAllAPIKeys}
-      />
+      {!import.meta.env.BOLT_NIMI && (
+        <ConfirmationDialog
+          isOpen={showDeleteAPIKeysConfirm}
+          onClose={() => setShowDeleteAPIKeysConfirm(false)}
+          title="Delete All API Keys?"
+          description="This permanently removes API keys saved in this browser. Keys provided through environment variables are not affected."
+          confirmLabel="Delete All API Keys"
+          cancelLabel="Cancel"
+          variant="destructive"
+          onConfirm={handleDeleteAllAPIKeys}
+        />
+      )}
 
       {/* Settings Selection Dialog */}
       <SelectionDialog
@@ -461,7 +473,11 @@ export function DataTab() {
                   Export All Settings
                 </CardTitle>
               </div>
-              <CardDescription>Export all your settings to a JSON file.</CardDescription>
+              <CardDescription>
+                {import.meta.env.BOLT_NIMI
+                  ? 'Save your profile, interface and feature preferences as JSON. Connections and chats stay out of this file.'
+                  : 'Export all your settings to a JSON file.'}
+              </CardDescription>
             </CardHeader>
             <CardFooter>
               <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} className="w-full">
@@ -535,7 +551,11 @@ export function DataTab() {
                   Import Settings
                 </CardTitle>
               </div>
-              <CardDescription>Import settings from a JSON file.</CardDescription>
+              <CardDescription>
+                {import.meta.env.BOLT_NIMI
+                  ? 'Restore preferences from a bolt.diy settings file. Save your work first. The page will reload.'
+                  : 'Import settings from a JSON file.'}
+              </CardDescription>
             </CardHeader>
             <CardFooter>
               <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} className="w-full">
@@ -564,85 +584,86 @@ export function DataTab() {
         </div>
       </div>
 
-      {/* API Keys Section */}
-      <div>
-        <h2 className="text-xl font-semibold mb-4 text-bolt-elements-textPrimary">API Keys</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <Card className="bg-bolt-elements-background-depth-2 transition-colors hover:bg-bolt-elements-background-depth-3">
-            <CardHeader>
-              <div className="flex items-center mb-2">
-                <motion.div className="text-accent-500 mr-2" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                  <div className="i-ph-file-text-duotone w-5 h-5" />
+      {!import.meta.env.BOLT_NIMI && (
+        <div>
+          <h2 className="text-xl font-semibold mb-4 text-bolt-elements-textPrimary">API Keys</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Card className="bg-bolt-elements-background-depth-2 transition-colors hover:bg-bolt-elements-background-depth-3">
+              <CardHeader>
+                <div className="flex items-center mb-2">
+                  <motion.div className="text-accent-500 mr-2" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
+                    <div className="i-ph-file-text-duotone w-5 h-5" />
+                  </motion.div>
+                  <CardTitle className="text-lg group-hover:text-bolt-elements-item-contentAccent transition-colors">
+                    Download Template
+                  </CardTitle>
+                </div>
+                <CardDescription>Download a template file for your API keys.</CardDescription>
+              </CardHeader>
+              <CardFooter>
+                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} className="w-full">
+                  <Button
+                    onClick={handleDownloadTemplate}
+                    disabled={isDownloadingTemplate}
+                    variant="outline"
+                    size="sm"
+                    className={classNames(
+                      'hover:text-bolt-elements-item-contentAccent hover:border-bolt-elements-item-backgroundAccent hover:bg-bolt-elements-item-backgroundAccent transition-colors w-full justify-center',
+                      isDownloadingTemplate ? 'cursor-not-allowed' : '',
+                    )}
+                  >
+                    {isDownloadingTemplate ? (
+                      <>
+                        <div className="i-ph-spinner-gap-bold animate-spin w-4 h-4 mr-2" />
+                        Downloading...
+                      </>
+                    ) : (
+                      'Download'
+                    )}
+                  </Button>
                 </motion.div>
-                <CardTitle className="text-lg group-hover:text-bolt-elements-item-contentAccent transition-colors">
-                  Download Template
-                </CardTitle>
-              </div>
-              <CardDescription>Download a template file for your API keys.</CardDescription>
-            </CardHeader>
-            <CardFooter>
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} className="w-full">
-                <Button
-                  onClick={handleDownloadTemplate}
-                  disabled={isDownloadingTemplate}
-                  variant="outline"
-                  size="sm"
-                  className={classNames(
-                    'hover:text-bolt-elements-item-contentAccent hover:border-bolt-elements-item-backgroundAccent hover:bg-bolt-elements-item-backgroundAccent transition-colors w-full justify-center',
-                    isDownloadingTemplate ? 'cursor-not-allowed' : '',
-                  )}
-                >
-                  {isDownloadingTemplate ? (
-                    <>
-                      <div className="i-ph-spinner-gap-bold animate-spin w-4 h-4 mr-2" />
-                      Downloading...
-                    </>
-                  ) : (
-                    'Download'
-                  )}
-                </Button>
-              </motion.div>
-            </CardFooter>
-          </Card>
+              </CardFooter>
+            </Card>
 
-          <Card className="bg-bolt-elements-background-depth-2 transition-colors hover:bg-bolt-elements-background-depth-3">
-            <CardHeader>
-              <div className="flex items-center mb-2">
-                <motion.div className="text-accent-500 mr-2" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-                  <div className="i-ph-upload-duotone w-5 h-5" />
+            <Card className="bg-bolt-elements-background-depth-2 transition-colors hover:bg-bolt-elements-background-depth-3">
+              <CardHeader>
+                <div className="flex items-center mb-2">
+                  <motion.div className="text-accent-500 mr-2" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
+                    <div className="i-ph-upload-duotone w-5 h-5" />
+                  </motion.div>
+                  <CardTitle className="text-lg group-hover:text-bolt-elements-item-contentAccent transition-colors">
+                    Import API Keys
+                  </CardTitle>
+                </div>
+                <CardDescription>Import API keys from a JSON file.</CardDescription>
+              </CardHeader>
+              <CardFooter>
+                <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} className="w-full">
+                  <Button
+                    onClick={() => apiKeyFileInputRef.current?.click()}
+                    disabled={isImportingKeys}
+                    variant="outline"
+                    size="sm"
+                    className={classNames(
+                      'hover:text-bolt-elements-item-contentAccent hover:border-bolt-elements-item-backgroundAccent hover:bg-bolt-elements-item-backgroundAccent transition-colors w-full justify-center',
+                      isImportingKeys ? 'cursor-not-allowed' : '',
+                    )}
+                  >
+                    {isImportingKeys ? (
+                      <>
+                        <div className="i-ph-spinner-gap-bold animate-spin w-4 h-4 mr-2" />
+                        Importing...
+                      </>
+                    ) : (
+                      'Import Keys'
+                    )}
+                  </Button>
                 </motion.div>
-                <CardTitle className="text-lg group-hover:text-bolt-elements-item-contentAccent transition-colors">
-                  Import API Keys
-                </CardTitle>
-              </div>
-              <CardDescription>Import API keys from a JSON file.</CardDescription>
-            </CardHeader>
-            <CardFooter>
-              <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} className="w-full">
-                <Button
-                  onClick={() => apiKeyFileInputRef.current?.click()}
-                  disabled={isImportingKeys}
-                  variant="outline"
-                  size="sm"
-                  className={classNames(
-                    'hover:text-bolt-elements-item-contentAccent hover:border-bolt-elements-item-backgroundAccent hover:bg-bolt-elements-item-backgroundAccent transition-colors w-full justify-center',
-                    isImportingKeys ? 'cursor-not-allowed' : '',
-                  )}
-                >
-                  {isImportingKeys ? (
-                    <>
-                      <div className="i-ph-spinner-gap-bold animate-spin w-4 h-4 mr-2" />
-                      Importing...
-                    </>
-                  ) : (
-                    'Import Keys'
-                  )}
-                </Button>
-              </motion.div>
-            </CardFooter>
-          </Card>
+              </CardFooter>
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Danger Section */}
       <div>
@@ -690,27 +711,29 @@ export function DataTab() {
             </CardFooter>
           </Card>
 
-          <Card className="border-red-500/30 bg-bolt-elements-background-depth-2">
-            <CardHeader>
-              <div className="flex items-center mb-2">
-                <div className="i-ph-key-duotone w-5 h-5 text-red-500 dark:text-red-400 mr-2" />
-                <CardTitle className="text-lg">Delete All API Keys</CardTitle>
-              </div>
-              <CardDescription>
-                Remove API keys saved in this browser. Environment keys are not affected.
-              </CardDescription>
-            </CardHeader>
-            <CardFooter>
-              <Button
-                onClick={() => setShowDeleteAPIKeysConfirm(true)}
-                variant="destructive"
-                size="sm"
-                className="w-full justify-center"
-              >
-                Delete All API Keys
-              </Button>
-            </CardFooter>
-          </Card>
+          {!import.meta.env.BOLT_NIMI && (
+            <Card className="border-red-500/30 bg-bolt-elements-background-depth-2">
+              <CardHeader>
+                <div className="flex items-center mb-2">
+                  <div className="i-ph-key-duotone w-5 h-5 text-red-500 dark:text-red-400 mr-2" />
+                  <CardTitle className="text-lg">Delete All API Keys</CardTitle>
+                </div>
+                <CardDescription>
+                  Remove API keys saved in this browser. Environment keys are not affected.
+                </CardDescription>
+              </CardHeader>
+              <CardFooter>
+                <Button
+                  onClick={() => setShowDeleteAPIKeysConfirm(true)}
+                  variant="destructive"
+                  size="sm"
+                  className="w-full justify-center"
+                >
+                  Delete All API Keys
+                </Button>
+              </CardFooter>
+            </Card>
+          )}
         </div>
       </div>
     </div>

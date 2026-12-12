@@ -36,6 +36,8 @@ import {
   updateChatMetadata,
 } from '~/lib/persistence/db';
 import { pluginDatabase, type InstalledPlugin } from '~/lib/plugins/database';
+import { ImportExportService } from '~/lib/services/importExportService';
+import { useToolAccessStore } from '~/lib/stores/toolAccess';
 
 const MAX_JSON_BYTES = 256 * 1024;
 
@@ -356,6 +358,28 @@ describe('bolt.diy Nimi-mediated storage', () => {
     expect(openedNames).toEqual(['boltHistory']);
   });
 
+  it('resets workspace preferences without deleting conversations or other storage on the origin', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const owner = createMockScope(createFakeNimiStorage().storage, 'owner');
+    bindNimiStorageScope(owner.scope, 'user');
+
+    const db = await openDatabase();
+    const chat = await createChatWithNextId(db!, [textMessage('m', 'user', 'Hello')], 'project', 'Project');
+
+    localStorage.setItem('bolt_theme', 'dark-dracula');
+    localStorage.setItem('provider_settings', 'untouched');
+    await ImportExportService.resetAllSettings(db!);
+
+    expect(localStorage.getItem('bolt_theme')).toBeNull();
+    expect(localStorage.getItem('provider_settings')).toBe('untouched');
+    expect((await getMessagesById(db!, chat.id)).description).toBe('Project');
+
+    await ImportExportService.deleteAllChats(db!);
+    expect(await getAll(db!)).toEqual([]);
+    localStorage.removeItem('provider_settings');
+  });
+
   it('routes chats, snapshots, hooks, and plugins through scope.client.storage with zero IndexedDB access and strict account isolation', async () => {
     vi.stubEnv('BOLT_NIMI', 'true');
 
@@ -624,6 +648,8 @@ describe('bolt.diy Nimi-mediated storage', () => {
     await createChatWithNextId(dbAlice!, [textMessage('a1', 'user', 'Alice chat')], 'a1', 'Alice', undefined, true);
 
     // Same-identity Runtime reconnect (identity-1, new connection-2) rebinds seamlessly without reloading.
+    useToolAccessStore.getState().setMode('full-access');
+    expect(localStorage.getItem('tool_access_mode')).toBeNull();
     aliceScope1.controller.abort();
 
     const aliceScope2 = createMockScope(aliceBacking.storage, 'connection-2');
@@ -640,6 +666,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
 
     expect(onReload).not.toHaveBeenCalled();
     expect(getActiveNimiStorageScope()).toBe(aliceScope2.scope);
+    expect(useToolAccessStore.getState().mode).toBe('ask-for-all');
     expect(await getAll(dbAlice!)).toHaveLength(1);
 
     // Alice signs out -> workspace unmounts and storage fails closed.

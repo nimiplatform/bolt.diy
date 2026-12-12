@@ -10,6 +10,7 @@ import {
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { bindNimiStorageScope, canAdmitNimiIdentity, clearNimiStorageScope } from '~/lib/nimi/storage-scope';
 import { invalidateChatCache } from '~/lib/persistence/chatCache';
+import { useToolAccessStore } from '~/lib/stores/toolAccess';
 
 type ModelState = 'checking' | 'unconfigured' | 'unavailable' | 'ready';
 type Access = { connected: boolean; state: ModelState; openModels: () => void; zh: boolean };
@@ -222,6 +223,10 @@ export function BoltRuntimeBoundary({
       }
     };
   }, []);
+
+  useEffect(() => {
+    useToolAccessStore.getState().setMode('ask-for-all');
+  }, [scope]);
 
   useEffect(() => {
     if (!shell || !scope) {

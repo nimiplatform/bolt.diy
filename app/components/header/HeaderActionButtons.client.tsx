@@ -19,7 +19,7 @@ export function HeaderActionButtons({ chatStarted: _chatStarted }: HeaderActionB
   return (
     <div className="flex items-center gap-1">
       {/* Deploy Button */}
-      {shouldShowButtons && <DeployButton />}
+      {shouldShowButtons && !import.meta.env.BOLT_NIMI && <DeployButton />}
 
       {/* Project Actions */}
       {shouldShowButtons && (

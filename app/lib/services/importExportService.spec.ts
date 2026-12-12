@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ImportExportService } from './importExportService';
 
 /**
@@ -89,5 +89,45 @@ describe('ImportExportService.exportAllChats', () => {
     await expect(ImportExportService.exportAllChats(undefined as unknown as IDBDatabase)).rejects.toThrow(
       'Database not initialized',
     );
+  });
+});
+
+describe('workspace preferences', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    localStorage.clear();
+    document.cookie = 'session=; Max-Age=0';
+  });
+
+  it('round trips selected preferences without including cookies, account credentials or chat data', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    document.cookie = 'session=unrelated';
+    localStorage.setItem('bolt_user_profile', JSON.stringify({ language: 'zh', password: 'excluded' }));
+    localStorage.setItem('bolt_theme', 'dark-dracula');
+    localStorage.setItem('github_connection', JSON.stringify({ token: 'excluded' }));
+    localStorage.setItem('snapshot:1', 'private content');
+
+    const exported = await ImportExportService.exportSettings();
+    expect(Object.keys(exported).sort()).toEqual(['core', 'features', 'ui']);
+    expect(exported.core.bolt_user_profile).toEqual({ language: 'zh' });
+    expect(JSON.stringify(exported)).not.toMatch(/unrelated|excluded|private content/);
+
+    localStorage.setItem('bolt_theme', 'light');
+    localStorage.setItem('bolt_user_profile', JSON.stringify({ language: 'en' }));
+    await ImportExportService.importSettings({ ui: exported.ui });
+    expect(localStorage.getItem('bolt_theme')).toBe('dark-dracula');
+    expect(localStorage.getItem('bolt_user_profile')).toBe(JSON.stringify({ language: 'en' }));
+  });
+
+  it('rejects out-of-scope settings before applying any changes', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    localStorage.setItem('bolt_theme', 'light');
+
+    const { ui } = await ImportExportService.exportSettings();
+    await expect(
+      ImportExportService.importSettings({ ui: { ...ui, bolt_theme: 'dark-dracula', provider_settings: {} } }),
+    ).rejects.toThrow('settings file');
+    expect(localStorage.getItem('bolt_theme')).toBe('light');
+    expect(localStorage.getItem('provider_settings')).toBeNull();
   });
 });
