@@ -66,6 +66,7 @@ test-results-summary.txt
 !NIMI_APP.md
 !NIMI_APP.zh.md
 !NIMI_APP.zh-CN.md
+!NIMI_RELEASE_NOTES.md
 !AGENTS.md
 !.agents/**/*.md
 dist-electron/

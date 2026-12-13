@@ -1,0 +1,46 @@
+name: Verify hosted Web candidate
+
+on:
+  push:
+    branches: [nimi]
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '>=24.24.0 <25.0.0'
+          check-latest: true
+          package-manager-cache: false
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - name: Check the archive before tagging
+        run: |
+          set -euo pipefail
+          export NIMI_WEB_VERSION="$(node -p "require('./package.json').version")"
+          export NIMI_WEB_ARCHIVE="nimi-web-$NIMI_WEB_VERSION.zip"
+          pnpm run build:web:release
+          python3 - <<'PY'
+          import json, os, zipfile
+          with zipfile.ZipFile(os.environ["NIMI_WEB_ARCHIVE"]) as bundle:
+              names = bundle.namelist()
+              assert "index.html" in names
+              assert not any(n.startswith("__nimi/") or (n.startswith("_releases/") and n.endswith(".html")) for n in names)
+              info = json.loads(bundle.read("nimi-web-bundle.json"))
+              assert info["version"] == os.environ["NIMI_WEB_VERSION"]
+              shell = info["shell_bootstrap"]
+              assert shell["appId"] == info["app_id"]
+              assert shell["surfaceTone"] == info["surface_tone"]
+              assert shell["accessMode"] == info["access_mode"]
+              assert [s["slotId"] for s in shell["aiSlots"]] == [s["slot_id"] for s in info["ai_slots"]]
+              assert shell["remoteAccess"]["mode"] == info.get("remote_access", {"mode": "direct"})["mode"]
+          PY

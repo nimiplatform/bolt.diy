@@ -31,3 +31,7 @@ pnpm-lock.yaml text eol=lf
 *.zip binary
 *.gz binary
 *.wasm binary
+LICENSE -text
+NIMI_APP.md text eol=lf
+NIMI_APP.*.md text eol=lf
+NIMI_RELEASE_NOTES.md text eol=lf
