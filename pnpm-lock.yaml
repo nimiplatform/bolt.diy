@@ -120,14 +120,14 @@ importers:
         specifier: ^2.0.1
         version: 2.0.1(nanostores@1.5.5)(react@19.3.1)
       '@nimiplatform/app-shell':
-        specifier: ^0.25.0-rc.1
-        version: 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+        specifier: ^0.26.0-rc.1
+        version: 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
       '@nimiplatform/sdk':
-        specifier: ^0.25.0-rc.1
-        version: 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+        specifier: ^0.26.0-rc.1
+        version: 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
       '@nimiplatform/sdk-adapter-vercel-ai':
-        specifier: ^0.9.0-rc.1
-        version: 0.9.0-rc.1(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@0.25.0-rc.1(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))
+        specifier: ^0.10.0-rc.1
+        version: 0.10.0-rc.1(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@0.26.0-rc.1(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))
       '@octokit/rest':
         specifier: ^22.0.1
         version: 22.0.1
@@ -334,8 +334,8 @@ importers:
         specifier: ^1.2.2
         version: 1.2.2
       '@nimiplatform/app-tools':
-        specifier: ^0.16.0-rc.43
-        version: 0.16.0-rc.43(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))
+        specifier: ^0.17.0-rc.1
+        version: 0.17.0-rc.1(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))
       '@nimiplatform/nimi-coding':
         specifier: 0.7.1
         version: 0.7.1
@@ -1385,8 +1385,8 @@ packages:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
 
-  '@nimiplatform/app-shell@0.25.0-rc.1':
-    resolution: {integrity: sha512-sXYoQGkuEn1Cy11akp4vFmuhxeui5rXjjmzsCXX/XWtOYBXp/WI/jG2STGqfRFZNCPvMcqlPYZodSr+gQ3d8Dw==}
+  '@nimiplatform/app-shell@0.26.0-rc.1':
+    resolution: {integrity: sha512-LbqYDLdR243Q2u2cBGm8B4kluaTzpTz/HkMFPXcnUwWfmxY7oVa6rOC3qrA9qt1m9Yk21HjpRUSr5ML6V7nKYw==}
     peerDependencies:
       '@capacitor/app': ^8.0.0
       '@capacitor/browser': ^8.0.0
@@ -1399,8 +1399,8 @@ packages:
       '@capacitor/core':
         optional: true
 
-  '@nimiplatform/app-tools@0.16.0-rc.43':
-    resolution: {integrity: sha512-7CcniIX0tWEtl0rGrGmTiUmGwj3Bi4lV2xBFZc+m8QIYdaoWFhsA0EYtzvUohvjklZsuL7b4Tr99WF1IeYiouw==}
+  '@nimiplatform/app-tools@0.17.0-rc.1':
+    resolution: {integrity: sha512-0VIKgeGIMTnD5BleN0phDOZJzCRYWYfDegry5kfJWo+L2XpJJaNGn+FTLVG3//qOtpb4nGoudTygsF+Dqhj4tA==}
     engines: {node: '>=24.24.0 <25.0.0'}
     hasBin: true
     peerDependencies:
@@ -1414,15 +1414,15 @@ packages:
     engines: {node: '>=24.0.0', pnpm: '>=10.0.0'}
     hasBin: true
 
-  '@nimiplatform/sdk-adapter-vercel-ai@0.9.0-rc.1':
-    resolution: {integrity: sha512-U/Vk2LyhQDrdBCPsCO2OiffRYFTICW2VpFLR/SFyKmRsgFCeLx1ots0kjNWQt/an3/DHnE4Kz7yWpvKk6uzelQ==}
+  '@nimiplatform/sdk-adapter-vercel-ai@0.10.0-rc.1':
+    resolution: {integrity: sha512-9t6Jd1kOnKJoXaOz3RfJ63ehx0zSWwm8QNcXZBaMnWlQKhAQJXgqaIF4VqIt1JaV3yFJLEs1/csUz1WcRSTY+A==}
     peerDependencies:
       '@ai-sdk/provider': ^4.0.0
-      '@nimiplatform/sdk': ^0.25.0-rc.1
+      '@nimiplatform/sdk': ^0.26.0-rc.1
       ai: ^7.0.0
 
-  '@nimiplatform/sdk@0.25.0-rc.1':
-    resolution: {integrity: sha512-znp6lVZPKTSHaDFqjG+2ALUgKcYS3jEtr46qAYbnd8GhKYXhnB5XDudTZz1cHtn9wEScoI3QvoEIxxBTJqiHOg==}
+  '@nimiplatform/sdk@0.26.0-rc.1':
+    resolution: {integrity: sha512-P/sANNklD14D3QR0guuT5C+fMrcgKhNK3E0VYzwGmKmHf+hxvAXJ4+qYxDwnLAg0es8pOQ2Vm/sB1pzLeH69Bg==}
     peerDependencies:
       '@grpc/grpc-js': ^1.14.4
     peerDependenciesMeta:
@@ -7505,13 +7505,13 @@ snapshots:
       '@tybys/wasm-util': 0.10.4
     optional: true
 
-  '@nimiplatform/app-shell@0.25.0-rc.1(@grpc/grpc-js@1.14.7)':
+  '@nimiplatform/app-shell@0.26.0-rc.1(@grpc/grpc-js@1.14.7)':
     dependencies:
-      '@nimiplatform/sdk': 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+      '@nimiplatform/sdk': 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
     transitivePeerDependencies:
       - '@grpc/grpc-js'
 
-  '@nimiplatform/app-tools@0.16.0-rc.43(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))':
+  '@nimiplatform/app-tools@0.17.0-rc.1(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(yaml@2.9.1))':
     dependencies:
       '@napi-rs/image': 1.16.1
       pngjs: 7.0.0
@@ -7526,13 +7526,13 @@ snapshots:
       typescript: 5.9.3
       yaml: 2.9.1
 
-  '@nimiplatform/sdk-adapter-vercel-ai@0.9.0-rc.1(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@0.25.0-rc.1(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))':
+  '@nimiplatform/sdk-adapter-vercel-ai@0.10.0-rc.1(@ai-sdk/provider@4.0.39)(@nimiplatform/sdk@0.26.0-rc.1(@grpc/grpc-js@1.14.7))(ai@7.0.176(zod@4.6.7))':
     dependencies:
       '@ai-sdk/provider': 4.0.39
-      '@nimiplatform/sdk': 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+      '@nimiplatform/sdk': 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
       ai: 7.0.176(zod@4.6.7)
 
-  '@nimiplatform/sdk@0.25.0-rc.1(@grpc/grpc-js@1.14.7)':
+  '@nimiplatform/sdk@0.26.0-rc.1(@grpc/grpc-js@1.14.7)':
     dependencies:
       '@protobuf-ts/runtime': 2.11.1
     optionalDependencies:

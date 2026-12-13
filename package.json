@@ -157,9 +157,9 @@
     "wrangler": "4.163.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.0",
-    "@nimiplatform/sdk": "^0.25.0-rc.1",
-    "@nimiplatform/app-shell": "^0.25.0-rc.1",
-    "@nimiplatform/sdk-adapter-vercel-ai": "^0.9.0-rc.1"
+    "@nimiplatform/sdk": "^0.26.0-rc.1",
+    "@nimiplatform/app-shell": "^0.26.0-rc.1",
+    "@nimiplatform/sdk-adapter-vercel-ai": "^0.10.0-rc.1"
   },
   "devDependencies": {
     "@blitz/eslint-plugin": "0.1.5",
@@ -201,7 +201,7 @@
     "vite-plugin-optimize-css-modules": "^1.4.0",
     "vitest": "^5.1.1",
     "web-vitals": "^6.2.3",
-    "@nimiplatform/app-tools": "^0.16.0-rc.43",
+    "@nimiplatform/app-tools": "^0.17.0-rc.1",
     "@nimiplatform/nimi-coding": "0.7.1"
   },
   "packageManager": "pnpm@10.34.9"
