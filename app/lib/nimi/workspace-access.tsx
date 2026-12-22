@@ -37,15 +37,6 @@ type Access = {
 const MAIN_SLOT_ID = 'main';
 const COLD_RESTORE_CONNECT_GRACE_MS = 250;
 
-const REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED',
-]);
-
 const BoltAccess = createContext<Access | null>(null);
 export const useBoltAccess = () => useContext(BoltAccess);
 
@@ -105,19 +96,13 @@ function readBootstrapAccessMode(shell: NimiShellElement | null): NimiShellAcces
 }
 
 function readActiveScope(shell: NimiShellElement | null): NimiAppScope | null {
-  const scope = shell?.scope ?? (shell?.snapshot.runtime.status === 'connected' ? shell.snapshot.runtime.scope : null);
+  const scope = shell?.snapshot.view?.scope;
 
   if (!scope || scope.signal.aborted) {
     return null;
   }
 
   return scope;
-}
-
-function isSnapshotRevoked(shell: NimiShellElement): boolean {
-  const { pendingRevocation, issue } = shell.snapshot;
-
-  return Boolean(pendingRevocation || (issue?.reasonCode && REVOCATION_REASON_CODES.has(issue.reasonCode)));
 }
 
 function resolveModelState(slot: NimiShellSlotState | null, checked: boolean): ModelState {
@@ -169,8 +154,6 @@ export function BoltRuntimeBoundary({
   reloadRef.current = onAccountSwitchReload;
 
   const hadAuthenticatedSessionRef = useRef(false);
-  const retainedDisconnectRef = useRef(false);
-  const revokedLockedRef = useRef(false);
 
   const [shell, setShell] = useState<NimiShellElement | null>(() => {
     const existing = getNimiShell();
@@ -209,7 +192,6 @@ export function BoltRuntimeBoundary({
 
       const hadSession = hadAuthenticatedSessionRef.current;
       hadAuthenticatedSessionRef.current = false;
-      retainedDisconnectRef.current = false;
       setNimiSessionPosture(nextPosture);
       clearNimiStorageScope(retire);
       bindWorkspaceProfile(null);
@@ -225,7 +207,6 @@ export function BoltRuntimeBoundary({
     };
 
     const triggerAccountSwitchReload = () => {
-      revokedLockedRef.current = false;
       clearPrivateSessionState(true, 'guest');
 
       if (reloadRef.current) {
@@ -253,13 +234,10 @@ export function BoltRuntimeBoundary({
       const runtimeReason =
         runtime.status === 'disconnected' || runtime.status === 'unavailable' ? runtime.reason : undefined;
 
-      const snapshotRevoked = isSnapshotRevoked(current);
-
       setScope(activeScope);
       setSlotState(current.getSlotState(MAIN_SLOT_ID));
 
-      if (options?.reason === 'revoked') {
-        revokedLockedRef.current = true;
+      if (current.snapshot.revoked || options?.reason === 'revoked') {
         setScope(null);
         setSlotState(null);
         clearPrivateSessionState(true, 'guest');
@@ -270,15 +248,6 @@ export function BoltRuntimeBoundary({
       if (identity.status === 'signed-in') {
         if (isDifferentAdmittedNimiIdentity(identity.viewKey)) {
           triggerAccountSwitchReload();
-
-          return;
-        }
-
-        if (snapshotRevoked || (revokedLockedRef.current && !activeScope)) {
-          revokedLockedRef.current = true;
-          setScope(null);
-          setSlotState(null);
-          clearPrivateSessionState(true, 'guest');
 
           return;
         }
@@ -301,22 +270,14 @@ export function BoltRuntimeBoundary({
           ) {
             clearColdRestoreGraceTimer();
             coldRestoreGraceExpired = true;
-            retainedDisconnectRef.current = false;
             setNimiSessionPosture('guest');
             clearNimiStorageScope(false);
 
             return;
           }
 
-          const isRetainedDisconnect =
-            options?.reason === 'transient-disconnect' ||
-            options?.retained === true ||
-            (hadAuthenticatedSessionRef.current &&
-              (retainedDisconnectRef.current || current.snapshot.webView !== null));
-
-          if (isRetainedDisconnect) {
+          if (current.snapshot.view) {
             clearColdRestoreGraceTimer();
-            retainedDisconnectRef.current = true;
             setNimiSessionPosture('retained-disconnect');
             clearNimiStorageScope(false);
 
@@ -337,7 +298,6 @@ export function BoltRuntimeBoundary({
             !coldRestoreGraceExpired &&
             runtimeStatus === 'disconnected' &&
             !runtimeReason &&
-            !snapshotRevoked &&
             !current.snapshot.issue;
 
           if (isColdRestorePreConnect) {
@@ -376,8 +336,6 @@ export function BoltRuntimeBoundary({
 
         clearColdRestoreGraceTimer();
         coldRestoreGraceExpired = false;
-        revokedLockedRef.current = false;
-        retainedDisconnectRef.current = false;
         setNimiSessionPosture('connected');
 
         const admitted = bindNimiStorageScope(activeScope, identity.viewKey, {
@@ -398,12 +356,10 @@ export function BoltRuntimeBoundary({
           identity.status === 'signed-out' || identity.status === 'unavailable' || options?.reason === 'signed-out';
 
         if (shouldRetire) {
-          revokedLockedRef.current = false;
           clearPrivateSessionState(true, 'guest');
         } else {
           clearColdRestoreGraceTimer();
           coldRestoreGraceExpired = false;
-          retainedDisconnectRef.current = false;
           setNimiSessionPosture('checking');
           clearNimiStorageScope(false);
           setWorkspaceReady(false);
@@ -440,7 +396,6 @@ export function BoltRuntimeBoundary({
       }
     };
     const onRevoked = () => {
-      revokedLockedRef.current = true;
       setScope(null);
       setSlotState(null);
       clearPrivateSessionState(true, 'guest');

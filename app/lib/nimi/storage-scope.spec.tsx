@@ -293,8 +293,8 @@ function createMockNimiShell(options: {
         | { status: 'connected'; scope: NimiAppScope };
       busy: 'none';
       issue: { area: 'identity' | 'runtime'; message: string; reasonCode: string } | null;
-      pendingRevocation: boolean;
-      webView: { viewKey: string; scope: NimiAppScope | null } | null;
+      revoked: boolean;
+      view: { viewKey: string; scope: NimiAppScope | null } | null;
     };
     getSlotState: (slotId: string) => { slotId: string; ready: boolean; posture: string } | null;
     refreshSlot: (slotId: string) => Promise<void>;
@@ -317,8 +317,8 @@ function createMockNimiShell(options: {
     runtime: scope ? { status: 'connected', scope: scope as unknown as NimiAppScope } : { status: 'disconnected' },
     busy: 'none',
     issue: null,
-    pendingRevocation: false,
-    webView: null,
+    revoked: false,
+    view: el.scope ? { viewKey: el.scope.viewKey, scope: el.scope } : null,
   };
   el.getSlotState = (slotId: string) => (slotReady ? { slotId, ready: true, posture: 'cloud-configured' } : null);
   el.refreshSlot = vi.fn(async () => undefined);
@@ -702,6 +702,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
       shell.snapshot = {
         ...shell.snapshot,
         runtime: { status: 'connected', scope: aliceScope1.scope as unknown as NimiAppScope },
+        view: { viewKey: shell.scope.viewKey, scope: shell.scope },
       };
       shell.dispatchEvent(
         new CustomEvent('nimi:scope-change', { detail: { scope: shell.scope, viewKey: 'connection-1' } }),
@@ -719,7 +720,11 @@ describe('bolt.diy Nimi-mediated storage', () => {
     act(() => {
       shell.locale = 'zh';
       shell.scope = null;
-      shell.snapshot = { ...shell.snapshot, runtime: { status: 'disconnected' } };
+      shell.snapshot = {
+        ...shell.snapshot,
+        runtime: { status: 'disconnected' },
+        view: { viewKey: 'connection-1', scope: null },
+      };
       shell.dispatchEvent(new CustomEvent('nimi:disconnected'));
     });
     expect(queryByTestId('bolt-workspace')).toBe(composer);
@@ -728,7 +733,11 @@ describe('bolt.diy Nimi-mediated storage', () => {
     expect(shell.openCenter).toHaveBeenLastCalledWith({ section: 'account' });
     act(() => {
       shell.scope = aliceScope1.scope as unknown as NimiAppScope;
-      shell.snapshot = { ...shell.snapshot, runtime: { status: 'connected', scope: shell.scope } };
+      shell.snapshot = {
+        ...shell.snapshot,
+        runtime: { status: 'connected', scope: shell.scope },
+        view: { viewKey: shell.scope.viewKey, scope: shell.scope },
+      };
       shell.dispatchEvent(new CustomEvent('nimi:scope-change'));
     });
 
@@ -747,6 +756,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
       shell.snapshot = {
         ...shell.snapshot,
         runtime: { status: 'connected', scope: aliceScope2.scope as unknown as NimiAppScope },
+        view: { viewKey: shell.scope.viewKey, scope: shell.scope },
       };
       shell.dispatchEvent(
         new CustomEvent('nimi:scope-change', { detail: { scope: shell.scope, viewKey: 'connection-2' } }),
@@ -766,6 +776,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
       shell.snapshot = {
         ...shell.snapshot,
         identity: { status: 'signed-out' },
+        view: null,
         runtime: { status: 'disconnected' },
       };
       shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
@@ -790,6 +801,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
           signal: new AbortController().signal,
         },
         runtime: { status: 'connected', scope: bobScope.scope as unknown as NimiAppScope },
+        view: { viewKey: shell.scope.viewKey, scope: shell.scope },
       };
       shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
     });
@@ -885,6 +897,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
             signal: new AbortController().signal,
           },
           runtime: { status: 'connected', scope: shell.scope },
+          view: { viewKey: shell.scope.viewKey, scope: shell.scope },
         };
         shell.dispatchEvent(
           new CustomEvent('nimi:scope-change', {
@@ -908,7 +921,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
         shell.snapshot = {
           ...shell.snapshot,
           runtime: { status: 'recovering' },
-          webView: { viewKey: 'connection-guest-1', scope: null },
+          view: { viewKey: 'connection-guest-1', scope: null },
         };
         shell.dispatchEvent(
           new CustomEvent('nimi:scope-change', {
@@ -934,6 +947,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
         shell.snapshot = {
           ...shell.snapshot,
           identity: { status: 'signed-out' },
+          view: null,
           runtime: { status: 'disconnected' },
         };
         shell.dispatchEvent(
@@ -983,6 +997,30 @@ describe('bolt.diy Nimi-mediated storage', () => {
     ]);
   });
 
+  it('retires cached private state on a late revoked mount with no diagnostic', () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const shell = createMockNimiShell({
+      identity: {
+        status: 'signed-in',
+        user: { displayName: 'Alice', handle: 'alice', avatarUrl: null },
+        viewKey: 'identity-alice',
+        signal: new AbortController().signal,
+      },
+    });
+    shell.snapshot = { ...shell.snapshot, revoked: true };
+    usePluginStore.setState({ plugins: [{ id: 'private' } as InstalledPlugin], initialized: true });
+
+    const view = render(
+      <BoltRuntimeBoundary>
+        <input />
+      </BoltRuntimeBoundary>,
+    );
+    expect(usePluginStore.getState().plugins).toEqual([]);
+    expect(view.queryByRole('textbox')).toBeNull();
+    expect(getActiveNimiStorageScope()).toBeNull();
+  });
+
   it('clears private state on nimi:revoked -> scope-change(revoked) -> state-change while signed-in without forcing reload, then returns cleanly to guest mode on sign-out', async () => {
     vi.stubEnv('BOLT_NIMI', 'true');
 
@@ -1030,19 +1068,19 @@ describe('bolt.diy Nimi-mediated storage', () => {
       useToolAccessStore.getState().setMode('full-access');
       fireEvent.change(view.getByLabelText('Private draft'), { target: { value: 'Secret work' } });
 
-      // Same-tick revocation burst while identity remains signed-in (matching app-shell@0.27.0).
+      // Same-tick revocation burst while identity remains signed-in.
       act(() => {
         shell.scope = null;
         shell.snapshot = {
           ...shell.snapshot,
           runtime: { status: 'disconnected' },
-          pendingRevocation: true,
+          revoked: true,
           issue: {
             area: 'runtime',
             reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
             message: 'Paused in Home',
           },
-          webView: null,
+          view: null,
         };
         shell.dispatchEvent(
           new CustomEvent('nimi:revoked', { detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' } }),
@@ -1071,8 +1109,9 @@ describe('bolt.diy Nimi-mediated storage', () => {
         shell.snapshot = {
           ...shell.snapshot,
           identity: { status: 'signed-out' },
+          view: null,
           runtime: { status: 'disconnected' },
-          pendingRevocation: false,
+          revoked: false,
           issue: null,
         };
         shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
@@ -1095,6 +1134,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
             signal: new AbortController().signal,
           },
           runtime: { status: 'connected', scope: shell.scope },
+          view: { viewKey: shell.scope.viewKey, scope: shell.scope },
         };
         shell.dispatchEvent(
           new CustomEvent('nimi:scope-change', {
@@ -1113,7 +1153,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
       useToolAccessStore.getState().setMode('full-access');
       act(() => {
         shell.scope = null;
-        shell.snapshot = { ...shell.snapshot, runtime: { status: 'disconnected' }, webView: null };
+        shell.snapshot = { ...shell.snapshot, runtime: { status: 'disconnected' }, view: null };
         shell.dispatchEvent(
           new CustomEvent('nimi:scope-change', {
             detail: { scope: null, viewKey: null, retained: false, reason: 'session-changed' },
@@ -1140,6 +1180,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
             signal: new AbortController().signal,
           },
           runtime: { status: 'connected', scope: shell.scope },
+          view: { viewKey: shell.scope.viewKey, scope: shell.scope },
         };
         shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
       });
@@ -1190,7 +1231,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
           },
           runtime: { status: 'disconnected' },
           issue: null,
-          webView: null,
+          view: null,
         };
         shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
       });
@@ -1213,7 +1254,11 @@ describe('bolt.diy Nimi-mediated storage', () => {
       const aliceScope = createMockScope(createFakeNimiStorage().storage, 'connection-cold-1');
       act(() => {
         shell.scope = aliceScope.scope as unknown as NimiAppScope;
-        shell.snapshot = { ...shell.snapshot, runtime: { status: 'connected', scope: shell.scope } };
+        shell.snapshot = {
+          ...shell.snapshot,
+          runtime: { status: 'connected', scope: shell.scope },
+          view: { viewKey: shell.scope.viewKey, scope: shell.scope },
+        };
         shell.dispatchEvent(
           new CustomEvent('nimi:scope-change', {
             detail: { scope: shell.scope, viewKey: 'connection-cold-1', retained: false, reason: 'connected' },
@@ -1245,7 +1290,7 @@ describe('bolt.diy Nimi-mediated storage', () => {
         ...manualShell.snapshot,
         runtime: { status: 'disconnected' },
         issue: null,
-        webView: null,
+        view: null,
       };
 
       render(
