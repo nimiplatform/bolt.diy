@@ -28,6 +28,7 @@ import {
   getToolCallId,
   getToolInput,
   getToolName,
+  hasMessageFlag,
   isToolCallPart,
   type AnyPart,
 } from '~/lib/persistence/messageMigration';
@@ -1320,7 +1321,9 @@ export const ChatImpl = memo(
     const displayMessages = useMemo(
       () =>
         messages.map((message, index) =>
-          message.role === 'user' || nimiChat ? message : { ...message, parsedContent: parsedMessages[index] || '' },
+          message.role === 'user' || (nimiChat && !hasMessageFlag(message, 'imported-project-files'))
+            ? message
+            : { ...message, parsedContent: parsedMessages[index] || '' },
         ),
       [messages, parsedMessages, nimiChat],
     );

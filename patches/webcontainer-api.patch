@@ -1,0 +1,13 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -612,6 +612,9 @@ function serverFactory(options) {
+     iframe.style.display = 'none';
+     iframe.setAttribute('allow', 'cross-origin-isolated');
+     const url = iframeSettings.url;
++    if (location.origin === 'https://bolt-diy.nimi.xyz' && url.origin === 'https://stackblitz.com' && url.pathname === '/headless') {
++        iframe.referrerPolicy = 'strict-origin';
++    }
+     iframe.src = url.toString();
+     const { origin } = url;
+     cachedBootOptions = { ...options };

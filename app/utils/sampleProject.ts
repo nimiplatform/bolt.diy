@@ -338,7 +338,7 @@ export function createSampleProjectMessages(): UIMessage[] {
     flags: ['imported-project-files'],
     role: 'assistant',
     id: generateId(),
-    text: `Loaded the **Reading Room** sample project. Inspect files in **Code**, edit and compare in **Diff**, or run \`npm run dev\` in the workbench terminal to open **Preview**.
+    text: `Explore **Reading Room** in **Code** and compare edits in **Diff**. To see the site, run \`npm run dev\` in the workbench terminal and open **Preview**.
 
 <boltArtifact id="imported-files" title="Reading Room (Sample)" type="bundled">
 ${SAMPLE_PROJECT_FILES.map(

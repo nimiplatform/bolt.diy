@@ -1,6 +1,8 @@
 packages:
   - '.'
 useNodeVersion: 24.24.0
+patchedDependencies:
+  '@webcontainer/api@1.6.5-internal.2': patches/webcontainer-api.patch
 onlyBuiltDependencies:
   - '@parcel/watcher'
   - 'core-js'

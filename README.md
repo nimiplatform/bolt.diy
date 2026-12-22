@@ -8,7 +8,9 @@ This checkout includes upstream [v1.0.3](https://github.com/stackblitz-labs/bolt
 
 With Nimi Home signed in and Developer Mode enabled, run `pnpm exec nimi-app dev --platform web`. Approve this checkout in Home, then open the local App URL and sign in. The injected App Shell connects the browser to the selected PC. The project editor, ZIP import and conversation history use the original bolt.diy components.
 
-`pnpm run build:web:release` compiles the static Web entry to `dist-web/`. The release descriptor derives the `bolt-diy` source identity from the manifest. Local startup and static build are independent of hosting. Browser project previews need cross-origin isolation (COOP same-origin, COEP credentialless) and access to StackBlitz WebContainers.
+`pnpm run build:web:release` compiles the static Web entry to `dist/renderer/`. The release descriptor derives the `bolt-diy` source identity from the manifest. Browser project previews need cross-origin isolation (COOP same-origin, COEP require-corp) and access to StackBlitz WebContainers.
+
+StackBlitz returns 404 when its startup iframe receives no referrer. On `https://bolt-diy.nimi.xyz` only, the pnpm patch for `@webcontainer/api` sets `strict-origin` on the `https://stackblitz.com/headless` iframe. The browser sends only the public App origin, excluding the chat path, query and fragment. The page keeps its default `no-referrer` policy. When updating the SDK, verify **Open Sample**, edit and save `index.html`, then run `npm run dev` in Bolt Terminal and check **Preview**.
 
 [![bolt.diy: AI-Powered Full-Stack Web Development in the Browser](./public/social_preview_index(1).jpg)](https://bolt.diy)
 
