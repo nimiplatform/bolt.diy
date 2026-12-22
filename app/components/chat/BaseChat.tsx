@@ -17,6 +17,7 @@ import type { ChatAppend } from './useChatSubmission';
 import { ExamplePrompts } from '~/components/chat/ExamplePrompts';
 import { ImportFolderButton } from '~/components/chat/ImportFolderButton';
 import { ImportZipButton } from '~/components/chat/ImportZipButton';
+import { OpenSampleProjectButton } from '~/components/chat/OpenSampleProjectButton';
 import DeployChatAlert from '~/components/deploy/DeployAlert';
 import { Menu } from '~/components/sidebar/Menu.client';
 import type { ElementInfo } from '~/components/workbench/Inspector';
@@ -62,7 +63,7 @@ interface BaseChatProps {
   setProvider?: (provider: ProviderInfo) => void;
   providerList?: ProviderInfo[];
   handleStop?: () => void;
-  sendMessage?: (event: React.UIEvent, messageInput?: string) => void;
+  sendMessage?: (event: React.UIEvent, messageInput?: string) => void | boolean | Promise<void | boolean>;
   handleInputChange?: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
   enhancePrompt?: () => void;
   importChat?: (description: string, messages: UIMessage[]) => Promise<void>;
@@ -313,8 +314,15 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
     };
 
     const handleSendMessage = (event: React.UIEvent, messageInput?: string) => {
-      if (sendMessage) {
-        sendMessage(event, messageInput);
+      if (!sendMessage) {
+        return;
+      }
+
+      const clearComposerAfterSend = (sent: void | boolean) => {
+        if (sent === false) {
+          return;
+        }
+
         setSelectedElement?.(null);
 
         if (recognition) {
@@ -330,6 +338,14 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
             handleInputChange(syntheticEvent);
           }
         }
+      };
+
+      const outcome = sendMessage(event, messageInput);
+
+      if (outcome && typeof (outcome as Promise<void | boolean>).then === 'function') {
+        void (outcome as Promise<void | boolean>).then(clearComposerAfterSend);
+      } else {
+        clearComposerAfterSend(outcome as void | boolean);
       }
     };
 
@@ -539,6 +555,19 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                       'transition-all duration-200 ease-in-out rounded-lg',
                     )}
                   />
+                  {import.meta.env.BOLT_NIMI && (
+                    <OpenSampleProjectButton
+                      importChat={importChat}
+                      className={classNames(
+                        'gap-2 bg-bolt-elements-background-depth-1',
+                        'text-bolt-elements-textPrimary',
+                        'hover:bg-bolt-elements-background-depth-2',
+                        'border border-[rgba(0,0,0,0.08)] dark:border-[rgba(255,255,255,0.08)]',
+                        'h-10 px-4 py-2 min-w-[120px] justify-center',
+                        'transition-all duration-200 ease-in-out rounded-lg',
+                      )}
+                    />
+                  )}
                   {!import.meta.env.BOLT_NIMI_WEB && <GitCloneButton importChat={importChat} />}
                 </div>
               )}

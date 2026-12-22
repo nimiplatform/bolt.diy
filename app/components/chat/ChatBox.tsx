@@ -89,7 +89,6 @@ interface ChatBoxProps {
 
 export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const runtime = useBoltAccess();
-  const noModel = !!runtime && (!runtime.connected || runtime.state !== 'ready');
   const [isMcpToolsOpen, setIsMcpToolsOpen] = React.useState<boolean>();
   const [isDesignDialogOpen, setIsDesignDialogOpen] = React.useState<boolean>();
   const mcpToolsInitialized = useMCPStore((state) => state.isInitialized);
@@ -350,11 +349,6 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 return;
               }
 
-              if (noModel) {
-                runtime.openCenter();
-                return;
-              }
-
               props.handleSendMessage?.(event);
             }
           }}
@@ -390,11 +384,6 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                 }
 
                 if (props.input.length > 0 || props.uploadedFiles.length > 0 || attachedTerminalContexts.length > 0) {
-                  if (noModel) {
-                    runtime.openCenter();
-                    return;
-                  }
-
                   props.handleSendMessage?.(event);
                 }
               }}
@@ -423,17 +412,6 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                   <option value="build">{runtime?.zh ? '构建' : 'Build'}</option>
                 </select>
                 {props.chatMode === 'build' && <ToolAccessMenu />}
-                {runtime && noModel && (
-                  <button type="button" className="px-2 text-xs" onClick={runtime.openCenter}>
-                    {runtime.connected
-                      ? runtime.zh
-                        ? '选择模型'
-                        : 'Choose model'
-                      : runtime.zh
-                        ? '重新连接'
-                        : 'Reconnect'}
-                  </button>
-                )}
               </>
             ) : (
               <>

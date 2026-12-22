@@ -16,6 +16,7 @@ type PluginStore = {
   error: string | null;
   initialize: () => Promise<void>;
   refresh: () => Promise<void>;
+  reset: () => void;
   install: (
     input: Omit<InstalledPlugin, 'installedAt' | 'previous' | 'configuration'> & {
       installedAt?: string;
@@ -102,6 +103,9 @@ export const usePluginStore = create<PluginStore>((set, get) => ({
     });
 
     set({ plugins: valid, error: null });
+  },
+  reset: () => {
+    set({ plugins: [], logs: {}, initialized: false, busy: false, error: null });
   },
   install: async (input) => {
     set({ busy: true, error: null });

@@ -1,5 +1,17 @@
 import type { NimiAppScope } from '@nimiplatform/app-shell';
+import { isNimiStorageNotFoundError as isSdkNimiStorageNotFoundError } from '@nimiplatform/sdk/app';
 import type { JsonValue } from '@nimiplatform/sdk/types';
+import { atom } from 'nanostores';
+
+export type NimiSessionPosture = 'checking' | 'connected' | 'retained-disconnect' | 'guest';
+
+export const nimiSessionPostureStore = atom<NimiSessionPosture>('checking');
+
+export function setNimiSessionPosture(posture: NimiSessionPosture): void {
+  if (nimiSessionPostureStore.get() !== posture) {
+    nimiSessionPostureStore.set(posture);
+  }
+}
 
 export type NimiStorageScope = Pick<NimiAppScope, 'signal' | 'viewKey'> & {
   readonly client: Pick<NimiAppScope['client'], 'storage'>;
@@ -19,6 +31,7 @@ interface NimiStorageDatabaseHandle {
   };
   readonly scope: NimiStorageScope;
   readonly identityViewKey: string | null;
+  readonly sessionGeneration: number;
   close: () => void;
 }
 
@@ -31,6 +44,23 @@ let activeScopeAbortListener: (() => void) | null = null;
 let activeIdentityViewKey: string | null = null;
 let admittedIdentityViewKey: string | null = null;
 let retired = false;
+let sessionGeneration = 0;
+
+const scopeListeners = new Set<() => void>();
+
+function notifyNimiStorageScopeChange(): void {
+  for (const listener of scopeListeners) {
+    listener();
+  }
+}
+
+export function subscribeNimiStorageScope(listener: () => void): () => void {
+  scopeListeners.add(listener);
+
+  return () => {
+    scopeListeners.delete(listener);
+  };
+}
 
 function detachAbortListener(): void {
   if (activeScope && activeScopeAbortListener) {
@@ -44,14 +74,23 @@ export function isNimiMode(): boolean {
   return Boolean(import.meta.env.BOLT_NIMI);
 }
 
-export function canAdmitNimiIdentity(identityViewKey: string): boolean {
+export function isDifferentAdmittedNimiIdentity(identityViewKey: string): boolean {
   const normalized = identityViewKey.trim();
 
-  if (!normalized) {
+  if (!normalized || admittedIdentityViewKey === null) {
     return false;
   }
 
-  if (retired) {
+  return admittedIdentityViewKey !== normalized;
+}
+
+export function canAdmitNimiIdentity(
+  identityViewKey: string,
+  options?: { allowSameIdentityAfterRetire?: boolean },
+): boolean {
+  const normalized = identityViewKey.trim();
+
+  if (!normalized) {
     return false;
   }
 
@@ -59,10 +98,18 @@ export function canAdmitNimiIdentity(identityViewKey: string): boolean {
     return false;
   }
 
+  if (retired && !(options?.allowSameIdentityAfterRetire && admittedIdentityViewKey === normalized)) {
+    return false;
+  }
+
   return true;
 }
 
-export function bindNimiStorageScope(scope: NimiStorageScope, identityViewKey?: string): boolean {
+export function bindNimiStorageScope(
+  scope: NimiStorageScope,
+  identityViewKey?: string,
+  options?: { allowSameIdentityAfterRetire?: boolean },
+): boolean {
   if (!scope || scope.signal.aborted) {
     return false;
   }
@@ -73,13 +120,22 @@ export function bindNimiStorageScope(scope: NimiStorageScope, identityViewKey?: 
     return false;
   }
 
-  if (admittedIdentityViewKey !== null && (retired || admittedIdentityViewKey !== resolvedIdentityKey)) {
+  const sameIdentity = admittedIdentityViewKey === resolvedIdentityKey;
+  const canRebindRetiredSameIdentity = Boolean(options?.allowSameIdentityAfterRetire && sameIdentity);
+
+  if (admittedIdentityViewKey !== null && (!sameIdentity || (retired && !canRebindRetiredSameIdentity))) {
     detachAbortListener();
     retired = true;
+    sessionGeneration += 1;
     activeScope = null;
     activeIdentityViewKey = null;
+    notifyNimiStorageScopeChange();
 
     return false;
+  }
+
+  if (retired && canRebindRetiredSameIdentity) {
+    sessionGeneration += 1;
   }
 
   if (activeScope !== scope) {
@@ -89,6 +145,7 @@ export function bindNimiStorageScope(scope: NimiStorageScope, identityViewKey?: 
       if (activeScope === scope) {
         activeScope = null;
         activeScopeAbortListener = null;
+        notifyNimiStorageScopeChange();
       }
     };
 
@@ -100,6 +157,7 @@ export function bindNimiStorageScope(scope: NimiStorageScope, identityViewKey?: 
   admittedIdentityViewKey = resolvedIdentityKey;
   activeIdentityViewKey = resolvedIdentityKey;
   retired = false;
+  notifyNimiStorageScopeChange();
 
   return true;
 }
@@ -111,7 +169,10 @@ export function clearNimiStorageScope(retire = false): void {
 
   if (retire && admittedIdentityViewKey !== null) {
     retired = true;
+    sessionGeneration += 1;
   }
+
+  notifyNimiStorageScopeChange();
 }
 
 export function getActiveNimiStorageScope(): NimiStorageScope | null {
@@ -133,8 +194,13 @@ export function getActiveNimiIdentityViewKey(): string | null {
 export function resolveNimiStorageScopeForHandle(
   boundScope: NimiStorageScope,
   boundIdentityViewKey: string | null,
+  boundSessionGeneration?: number,
 ): NimiStorageScope | null {
   if (retired) {
+    return null;
+  }
+
+  if (boundSessionGeneration !== undefined && boundSessionGeneration !== sessionGeneration) {
     return null;
   }
 
@@ -168,6 +234,7 @@ export function createNimiStorageDatabaseHandle(scope: NimiStorageScope, identit
     },
     scope,
     identityViewKey,
+    sessionGeneration,
     close: () => undefined,
   };
 
@@ -183,7 +250,7 @@ export function requireNimiDatabaseScope(db: IDBDatabase | undefined): NimiStora
     throw new Error('Nimi storage is unavailable until signed in.');
   }
 
-  const scope = resolveNimiStorageScopeForHandle(db.scope, db.identityViewKey);
+  const scope = resolveNimiStorageScopeForHandle(db.scope, db.identityViewKey, db.sessionGeneration);
 
   if (!scope) {
     throw new Error('Nimi storage session is no longer active.');
@@ -200,27 +267,28 @@ export function resetNimiStorageScopeForTests(): void {
   activeIdentityViewKey = null;
   admittedIdentityViewKey = null;
   retired = false;
+  sessionGeneration = 0;
+  setNimiSessionPosture('checking');
+  notifyNimiStorageScopeChange();
 }
 
 export function isNimiStorageNotFoundError(error: unknown): boolean {
+  if (isSdkNimiStorageNotFoundError(error)) {
+    return true;
+  }
+
   if (!error || typeof error !== 'object') {
     return false;
   }
 
   const record = error as {
-    code?: unknown;
     reasonCode?: unknown;
-    details?: { code?: unknown; reasonCode?: unknown };
+    details?: { reasonCode?: unknown };
   };
 
-  const codes = [record.code, record.details?.code];
-  const reasons = [record.reasonCode, record.details?.reasonCode];
-
   return (
-    codes.includes('not-found') ||
-    reasons.includes('APP_STORAGE_ENTRY_NOT_FOUND') ||
-    reasons.includes('electron-standard-storage-json-not-found') ||
-    reasons.includes('electron-standard-local-asset-not-found')
+    record.reasonCode === 'electron-standard-local-asset-not-found' ||
+    record.details?.reasonCode === 'electron-standard-local-asset-not-found'
   );
 }
 

@@ -385,7 +385,9 @@ export const Preview = memo(({ selectedElement, setSelectedElement }: PreviewPro
 
   const openInNewWindow = (size: WindowSize) => {
     if (activePreview?.baseUrl) {
-      const match = activePreview.baseUrl.match(/^https?:\/\/([^.]+)\.local-credentialless\.webcontainer-api\.io/);
+      const match = activePreview.baseUrl.match(
+        /^https?:\/\/([^.]+)\.local-(?:credentialless|corp)\.webcontainer-api\.io/,
+      );
 
       if (match) {
         const previewId = match[1];
@@ -959,7 +961,7 @@ export const Preview = memo(({ selectedElement, setSelectedElement }: PreviewPro
                           }
 
                           const match = activePreview.baseUrl.match(
-                            /^https?:\/\/([^.]+)\.local-credentialless\.webcontainer-api\.io/,
+                            /^https?:\/\/([^.]+)\.local-(?:credentialless|corp)\.webcontainer-api\.io/,
                           );
 
                           if (!match) {

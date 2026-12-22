@@ -23,11 +23,11 @@ import { SettingsButton, HelpButton } from '~/components/ui/SettingsButton';
 import { ThemeSwitch } from '~/components/ui/ThemeSwitch';
 import { useSearchFilter } from '~/lib/hooks/useSearchFilter';
 import {
-  db,
   deleteById,
   getAll,
   chatId,
   getChatHistoryTitle,
+  persistenceDbStore,
   type ChatHistoryItem,
   useChatHistory,
 } from '~/lib/persistence';
@@ -82,6 +82,7 @@ function CurrentDateTime() {
 }
 
 export const Menu = () => {
+  const activeDb = useStore(persistenceDbStore);
   const { duplicateCurrentChat, exportChat } = useChatHistory({ loadHistory: false });
   const activeChatId = useStore(chatId);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -101,21 +102,24 @@ export const Menu = () => {
   });
 
   const loadEntries = useCallback(() => {
-    if (db) {
-      getAll(db)
-        .then((list) =>
-          list
-            .filter((item) => item.messages?.length > 0)
-            .map((item) => ({ ...item, urlId: item.urlId || item.id, description: getChatHistoryTitle(item) })),
-        )
-        .then(setList)
-        .catch((error) => toast.error(error.message));
+    if (!activeDb) {
+      setList([]);
+      return;
     }
-  }, []);
+
+    getAll(activeDb)
+      .then((list) =>
+        list
+          .filter((item) => item.messages?.length > 0)
+          .map((item) => ({ ...item, urlId: item.urlId || item.id, description: getChatHistoryTitle(item) })),
+      )
+      .then(setList)
+      .catch((error) => toast.error(error.message));
+  }, [activeDb]);
 
   const deleteChat = useCallback(
     async (id: string): Promise<void> => {
-      if (!db) {
+      if (!activeDb) {
         throw new Error('Database not available');
       }
 
@@ -129,10 +133,10 @@ export const Menu = () => {
       }
 
       // Delete the chat from the database
-      await deleteById(db, id);
+      await deleteById(activeDb, id);
       console.log('Successfully deleted chat:', id);
     },
-    [db],
+    [activeDb],
   );
 
   const deleteItem = useCallback(
@@ -175,7 +179,7 @@ export const Menu = () => {
 
   const deleteSelectedItems = useCallback(
     async (itemsToDeleteIds: string[]) => {
-      if (!db || itemsToDeleteIds.length === 0) {
+      if (!activeDb || itemsToDeleteIds.length === 0) {
         console.log('Bulk delete skipped: No DB or no items to delete.');
         return;
       }
@@ -226,7 +230,7 @@ export const Menu = () => {
         window.location.pathname = '/';
       }
     },
-    [deleteChat, loadEntries, db],
+    [deleteChat, loadEntries, activeDb],
   );
 
   const closeDialog = () => {
@@ -289,10 +293,15 @@ export const Menu = () => {
   }, [filteredList]); // Depends only on filteredList
 
   useEffect(() => {
+    if (!activeDb) {
+      setList([]);
+      return;
+    }
+
     if (open) {
       loadEntries();
     }
-  }, [open, loadEntries, activeChatId]);
+  }, [open, loadEntries, activeChatId, activeDb]);
 
   // Exit selection mode when sidebar is closed
   useEffect(() => {

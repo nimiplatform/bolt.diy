@@ -1,3 +1,4 @@
+import { useStore } from '@nanostores/react';
 import { generateId, type UIMessage } from 'ai';
 import { atom } from 'nanostores';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
@@ -18,6 +19,16 @@ import {
 } from './db';
 import { createMessage, getMessageAnnotations, getMessageText, hasMessageFlag, type AnyPart } from './messageMigration';
 import type { Snapshot } from './types';
+import {
+  createNimiStorageDatabaseHandle,
+  getActiveNimiIdentityViewKey,
+  getActiveNimiStorageScope,
+  isNimiMode,
+  nimiSessionPostureStore,
+  subscribeNimiStorageScope,
+} from '~/lib/nimi/storage-scope';
+import { registerPrivateSessionResetHandler } from '~/lib/nimi/workspace-access';
+import { chatStore } from '~/lib/stores/chat';
 import type { FileMap } from '~/lib/stores/files';
 import { logStore } from '~/lib/stores/logs'; // Import logStore
 import { workbenchStore } from '~/lib/stores/workbench';
@@ -48,7 +59,23 @@ export function getChatHistoryTitle({ description, messages }: Pick<ChatHistoryI
 
 const persistenceEnabled = !import.meta.env.VITE_DISABLE_PERSISTENCE;
 
-export const db = persistenceEnabled && typeof window !== 'undefined' ? await openDatabase() : undefined;
+export let db: IDBDatabase | undefined =
+  persistenceEnabled && typeof window !== 'undefined' ? await openDatabase() : undefined;
+
+export const persistenceDbStore = atom<IDBDatabase | undefined>(db);
+
+if (persistenceEnabled && typeof window !== 'undefined') {
+  subscribeNimiStorageScope(() => {
+    if (!isNimiMode()) {
+      return;
+    }
+
+    const scope = getActiveNimiStorageScope();
+    const nextDb = scope ? createNimiStorageDatabaseHandle(scope, getActiveNimiIdentityViewKey()) : undefined;
+    db = nextDb;
+    persistenceDbStore.set(nextDb);
+  });
+}
 
 export const chatId = atom<string | undefined>(undefined);
 chatId.listen(() => {
@@ -70,6 +97,8 @@ function serializeFilesystemTransition<T>(operation: () => Promise<T>): Promise<
 }
 
 export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean } = {}) {
+  const activeDb = useStore(persistenceDbStore);
+  const sessionPosture = useStore(nimiSessionPostureStore);
   const navigate = useNavigate();
   const { id: paramId } = useParams<{ id?: string }>();
   const loaderData = useLoaderData<{ id?: string }>() as { id?: string } | undefined;
@@ -96,6 +125,9 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
    * which the router does pick up. That re-run is not a switch.
    */
   const loadedChatIdRef = useRef<string | undefined>(undefined);
+  const ephemeralProjectLoadedRef = useRef(false);
+  const retainedReconnectRef = useRef(false);
+  const retainedRouteRef = useRef<string | undefined>(undefined);
   const loadGenerationRef = useRef(0);
   const routeHandoffChatIdRef = useRef<string | undefined>(undefined);
   const pendingChatCreationRef = useRef<Promise<{ id: string; urlId?: string }> | undefined>(undefined);
@@ -124,6 +156,31 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
   }, [mixedId, messageHistoryQueue]);
 
   useEffect(() => {
+    if (!loadHistory || !isNimiMode()) {
+      return undefined;
+    }
+
+    return registerPrivateSessionResetHandler(() => {
+      loadedChatIdRef.current = undefined;
+      routeHandoffChatIdRef.current = undefined;
+      pendingChatCreationRef.current = undefined;
+      pendingChatNavigationRef.current = undefined;
+      ephemeralProjectLoadedRef.current = false;
+      retainedReconnectRef.current = false;
+      retainedRouteRef.current = undefined;
+      chatUrlIdRef.current = undefined;
+      chatId.set(undefined);
+      description.set(undefined);
+      chatMetadata.set(undefined);
+      chatStore.setKey('started', false);
+      void serializeFilesystemTransition(async () => {
+        await workbenchStore.resetWorkbench();
+      });
+      navigate('/', { replace: true });
+    });
+  }, [loadHistory, navigate]);
+
+  useEffect(() => {
     let cleanup: () => void = () => undefined;
 
     /*
@@ -145,7 +202,42 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
       }
     };
 
-    if (!db) {
+    if (!activeDb) {
+      if (isNimiMode()) {
+        if (
+          sessionPosture === 'retained-disconnect' ||
+          (sessionPosture === 'connected' && (!mixedId || loadedChatIdRef.current !== undefined))
+        ) {
+          if (!retainedReconnectRef.current) {
+            retainedReconnectRef.current = true;
+            retainedRouteRef.current = mixedId;
+          }
+
+          setReady(true);
+
+          return cleanup;
+        }
+
+        if (sessionPosture === 'checking' || sessionPosture === 'connected') {
+          if (!mixedId) {
+            setReady(true);
+          }
+
+          return cleanup;
+        }
+
+        retainedReconnectRef.current = false;
+        retainedRouteRef.current = undefined;
+
+        if (mixedId) {
+          navigate('/', { replace: true });
+        }
+
+        setReady(true);
+
+        return cleanup;
+      }
+
       setReady(true);
 
       if (persistenceEnabled) {
@@ -157,14 +249,31 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
       return cleanup;
     }
 
+    if (isNimiMode() && retainedReconnectRef.current) {
+      const sameRoute = retainedRouteRef.current === mixedId;
+      const alreadyLoaded = !mixedId || loadedChatIdRef.current !== undefined;
+      retainedReconnectRef.current = false;
+      retainedRouteRef.current = undefined;
+
+      if (sameRoute && alreadyLoaded && !searchParams.get('rewindTo')) {
+        if (mixedId) {
+          setChatChanged(false);
+        }
+
+        setReady(true);
+
+        return cleanup;
+      }
+    }
+
     if (mixedId) {
       if (!routeHandoffChatIdRef.current) {
         setReady(false);
       }
 
-      getCachedMessages(db, mixedId)
+      getCachedMessages(activeDb, mixedId)
         .then(async (storedMessages) => {
-          const snapshot = storedMessages ? await getCachedSnapshot(db, storedMessages.id) : undefined;
+          const snapshot = storedMessages ? await getCachedSnapshot(activeDb, storedMessages.id) : undefined;
 
           return [storedMessages, snapshot] as const;
         })
@@ -346,6 +455,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
             }
 
             loadedChatIdRef.current = storedMessages.id;
+            ephemeralProjectLoadedRef.current = false;
             setArchivedMessages(archivedMessages);
             setChatChanged(switchedChat);
             setRestoredProject(restoredProject);
@@ -410,6 +520,13 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
         return cleanup;
       }
 
+      if (!loadedChatIdRef.current && ephemeralProjectLoadedRef.current) {
+        setChatChanged(false);
+        setReady(true);
+
+        return cleanup;
+      }
+
       // Clean reset when switching to a fresh chat (e.g., /)
       const leftChat = loadedChatIdRef.current !== undefined;
 
@@ -448,11 +565,11 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
     }
 
     return cleanup;
-  }, [loadHistory, mixedId, db, navigate, searchParams]); // Added db, navigate, searchParams dependencies
+  }, [loadHistory, mixedId, activeDb, sessionPosture, navigate, searchParams]); // Added activeDb, sessionPosture, navigate, searchParams dependencies
 
   const takeSnapshot = useCallback(
     async (chatRecordId: string, chatIdx: string, files: FileMap, chatSummary?: string) => {
-      if (!chatRecordId || !db) {
+      if (!chatRecordId || !activeDb) {
         return;
       }
 
@@ -464,14 +581,14 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
 
       // localStorage.setItem(`snapshot:${id}`, JSON.stringify(snapshot)); // Remove localStorage usage
       try {
-        await setSnapshot(db, chatRecordId, snapshot);
+        await setSnapshot(activeDb, chatRecordId, snapshot);
       } catch (error) {
         console.error('Failed to save snapshot:', error);
         toast.error('Failed to save chat snapshot.');
         throw error;
       }
     },
-    [db],
+    [activeDb],
   );
 
   const restoreSnapshot = useCallback(async (snapshot?: Snapshot, isCurrentLoad: () => boolean = () => true) => {
@@ -562,12 +679,12 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
     updateChatMestaData: async (metadata: IChatMetadata) => {
       const id = chatId.get();
 
-      if (!db || !id) {
+      if (!activeDb || !id) {
         return;
       }
 
       try {
-        await setMessages(db, id, initialMessages, chatUrlIdRef.current, description.get(), undefined, metadata);
+        await setMessages(activeDb, id, initialMessages, chatUrlIdRef.current, description.get(), undefined, metadata);
         chatMetadata.set(metadata);
       } catch (error) {
         toast.error('Failed to update chat metadata');
@@ -582,7 +699,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
       const messageHistoryGeneration = messageHistoryGenerationRef.current;
 
       const persistMessageHistory = async () => {
-        if (!db || messages.length === 0 || messageHistoryGeneration !== messageHistoryGenerationRef.current) {
+        if (!activeDb || messages.length === 0 || messageHistoryGeneration !== messageHistoryGenerationRef.current) {
           return;
         }
 
@@ -614,7 +731,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
         }
 
         // Ensure chatId.get() is used here as well
-        const creatingNewChat = initialMessages.length === 0 && !chatId.get();
+        const creatingNewChat = (initialMessages.length === 0 || ephemeralProjectLoadedRef.current) && !chatId.get();
 
         let createdChat: { id: string; urlId?: string } | undefined;
         let ownsChatCreation = false;
@@ -628,7 +745,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
             const artifactUrlId = firstArtifact?.id;
 
             creationPromise = createChatWithNextId(
-              db,
+              activeDb,
               [...archivedMessages, ...messages],
               artifactUrlId,
               description.get(),
@@ -657,6 +774,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
 
             // Claim the persisted identity before announcing the new chat or navigating to it.
             loadedChatIdRef.current = nextId;
+            ephemeralProjectLoadedRef.current = false;
             chatUrlIdRef.current = persistedUrlId;
             pendingChatNavigationRef.current = createdChat;
             chatId.set(nextId);
@@ -675,7 +793,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
 
         if (!createdChat || !ownsChatCreation) {
           await setMessages(
-            db,
+            activeDb,
             finalChatId,
             [...archivedMessages, ...messages],
             persistedUrlId,
@@ -730,12 +848,12 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
       return messageHistoryQueue.submit(persistMessageHistory, isStreaming);
     },
     duplicateCurrentChat: async (listItemId: string) => {
-      if (!db || (!mixedId && !listItemId)) {
+      if (!activeDb || (!mixedId && !listItemId)) {
         return;
       }
 
       try {
-        const newId = await duplicateChat(db, mixedId || listItemId);
+        const newId = await duplicateChat(activeDb, mixedId || listItemId);
         navigate(`/chat/${newId}`);
         toast.success('Chat duplicated successfully');
       } catch (error) {
@@ -743,13 +861,45 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
         console.log(error);
       }
     },
-    importChat: async (description: string, messages: UIMessage[], metadata?: IChatMetadata) => {
-      if (!db) {
+    importChat: async (desc: string, messages: UIMessage[], metadata?: IChatMetadata) => {
+      if (!activeDb) {
+        if (!isNimiMode()) {
+          return;
+        }
+
+        const generation = ++loadGenerationRef.current;
+        const isCurrentLoad = () => loadGenerationRef.current === generation;
+
+        await serializeFilesystemTransition(async () => {
+          if (isCurrentLoad()) {
+            await workbenchStore.resetWorkbench(isCurrentLoad);
+          }
+        });
+
+        if (!isCurrentLoad()) {
+          return;
+        }
+
+        loadedChatIdRef.current = undefined;
+        routeHandoffChatIdRef.current = undefined;
+        ephemeralProjectLoadedRef.current = true;
+        chatUrlIdRef.current = undefined;
+        chatId.set(undefined);
+        chatMetadata.set(metadata);
+        description.set(desc);
+        setArchivedMessages([]);
+        setRestoredProject(undefined);
+        setChatChanged(true);
+        setInitialMessages(messages);
+        setReady(true);
+
         return;
       }
 
       try {
-        const newId = await createChatFromMessages(db, description, messages, metadata);
+        ephemeralProjectLoadedRef.current = false;
+
+        const newId = await createChatFromMessages(activeDb, desc, messages, metadata);
         navigate(`/chat/${newId}`);
         toast.success('Chat imported successfully');
       } catch (error) {
@@ -761,7 +911,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
       }
     },
     exportChat: async (id = chatUrlIdRef.current ?? mixedId ?? chatId.get()) => {
-      if (!db || !id) {
+      if (!activeDb || !id) {
         return;
       }
 
@@ -769,7 +919,7 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
        * Raw read on purpose: this is a backup, so it must reproduce the stored
        * record exactly rather than a migrated view of it.
        */
-      const chat = (await getMessagesByIdRaw(db, id)) || (await getMessagesByUrlIdRaw(db, id));
+      const chat = (await getMessagesByIdRaw(activeDb, id)) || (await getMessagesByUrlIdRaw(activeDb, id));
 
       const chatData = {
         messages: chat.messages,

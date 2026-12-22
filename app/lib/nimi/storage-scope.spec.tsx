@@ -4,15 +4,17 @@ import type { NimiLocalAppAssetRecord, NimiLocalAppAssetsClient } from '@nimipla
 import type { JsonValue } from '@nimiplatform/sdk/types';
 import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   bindNimiStorageScope,
   clearNimiStorageScope,
   getActiveNimiStorageScope,
+  nimiSessionPostureStore,
   resetNimiStorageScopeForTests,
   type NimiStorageScope,
 } from './storage-scope';
-import { BoltRuntimeBoundary, useBoltAccess } from './workspace-access';
+import { BoltRuntimeBoundary, registerPrivateSessionResetHandler, useBoltAccess } from './workspace-access';
 import { useIndexedDB } from '~/lib/hooks/useIndexedDB';
 import { deleteAllChats, getAllChats, getChatById, saveChat } from '~/lib/persistence/chats';
 import {
@@ -37,8 +39,10 @@ import {
 } from '~/lib/persistence/db';
 import { pluginDatabase, type InstalledPlugin } from '~/lib/plugins/database';
 import { ImportExportService } from '~/lib/services/importExportService';
+import { usePluginStore } from '~/lib/stores/plugins';
 import { bindWorkspaceProfile, profileStore, updateProfile } from '~/lib/stores/profile';
 import { useToolAccessStore } from '~/lib/stores/toolAccess';
+import { createSampleProjectMessages, SAMPLE_PROJECT_FILES } from '~/utils/sampleProject';
 
 const MAX_JSON_BYTES = 256 * 1024;
 
@@ -270,32 +274,43 @@ function createMockScope(storage: NimiStorageScope['client']['storage'], viewKey
 
 function createMockNimiShell(options: {
   carrier?: 'hosted-web' | 'managed-web';
+  accessMode?: 'auth-required' | 'guest-preview';
   identity: MockDesktopIdentity;
   scope?: NimiStorageScope | null;
+  slotReady?: boolean;
 }) {
   const scope = options.scope ?? null;
 
   const el = document.createElement('nimi-shell') as unknown as HTMLElement & {
     ready: boolean;
     locale: 'en' | 'zh';
-    bootstrap: { carrier: 'hosted-web' | 'managed-web' };
+    bootstrap: { carrier: 'hosted-web' | 'managed-web'; accessMode?: 'auth-required' | 'guest-preview' };
     scope: NimiAppScope | null;
     snapshot: {
       identity: MockDesktopIdentity;
-      runtime: { status: 'disconnected' } | { status: 'connected'; scope: NimiAppScope };
+      runtime:
+        | { status: 'disconnected' | 'connecting' | 'recovering' | 'unavailable' }
+        | { status: 'connected'; scope: NimiAppScope };
       busy: 'none';
-      issue: null;
-      pendingRevocation: false;
-      webView: null;
+      issue: { area: 'identity' | 'runtime'; message: string; reasonCode: string } | null;
+      pendingRevocation: boolean;
+      webView: { viewKey: string; scope: NimiAppScope | null } | null;
     };
-    getSlotState: (slotId: string) => null;
+    getSlotState: (slotId: string) => { slotId: string; ready: boolean; posture: string } | null;
+    refreshSlot: (slotId: string) => Promise<void>;
     refreshSlots: () => Promise<void>;
     openCenter: (target: { section: string; slotId?: string }) => void;
+    requireRuntime: ReturnType<typeof vi.fn>;
   };
+
+  let slotReady = options.slotReady ?? false;
 
   el.ready = true;
   el.locale = 'en';
-  el.bootstrap = { carrier: options.carrier ?? 'managed-web' };
+  el.bootstrap = {
+    carrier: options.carrier ?? 'managed-web',
+    ...(options.accessMode ? { accessMode: options.accessMode } : {}),
+  };
   el.scope = scope as unknown as NimiAppScope | null;
   el.snapshot = {
     identity: options.identity,
@@ -305,13 +320,38 @@ function createMockNimiShell(options: {
     pendingRevocation: false,
     webView: null,
   };
-  el.getSlotState = () => null;
+  el.getSlotState = (slotId: string) => (slotReady ? { slotId, ready: true, posture: 'cloud-configured' } : null);
+  el.refreshSlot = vi.fn(async () => undefined);
   el.refreshSlots = vi.fn(async () => undefined);
   el.openCenter = vi.fn();
+  el.requireRuntime = vi.fn((req?: { slotId?: string; silent?: boolean }) => {
+    if (
+      el.snapshot.identity.status === 'signed-in' &&
+      el.scope &&
+      !el.scope.signal.aborted &&
+      (!req?.slotId || slotReady)
+    ) {
+      return { ok: true as const, scope: el.scope };
+    }
+
+    return {
+      ok: false as const,
+      reason: el.scope ? ('slot-unconfigured' as const) : ('signed-out' as const),
+      reasonCode: 'NIMI_CONNECTION_REQUIRED' as const,
+      prompted: !req?.silent,
+      ...(req?.slotId ? { slotId: req.slotId } : {}),
+    };
+  });
+
+  Object.defineProperty(el, '__setSlotReady', {
+    value: (next: boolean) => {
+      slotReady = next;
+    },
+  });
 
   document.body.appendChild(el);
 
-  return el;
+  return el as typeof el & { __setSlotReady: (next: boolean) => void };
 }
 
 function textMessage(id: string, role: 'user' | 'assistant', text: string): UIMessage {
@@ -759,5 +799,477 @@ describe('bolt.diy Nimi-mediated storage', () => {
     expect(getActiveNimiStorageScope()).toBeNull();
     expect(await openDatabase()).toBeUndefined();
     expect(indexedDbOpen).not.toHaveBeenCalled();
+  });
+
+  it('supports guest-preview without upfront login, gates AI on demand, retains drafts across transient disconnects, and clears private state on sign-out/revocation', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const indexedDbOpen = vi.fn(() => {
+      throw new Error('IndexedDB must never be touched in Nimi mode');
+    });
+    vi.stubGlobal('indexedDB', { open: indexedDbOpen });
+
+    const aliceBacking = createFakeNimiStorage();
+
+    const shell = createMockNimiShell({
+      carrier: 'hosted-web',
+      accessMode: 'guest-preview',
+      identity: { status: 'signed-out' },
+      scope: null,
+      slotReady: false,
+    });
+
+    const onReload = vi.fn();
+    const onPrivateReset = vi.fn();
+    const unregisterReset = registerPrivateSessionResetHandler(onPrivateReset);
+
+    const aiResults: boolean[] = [];
+
+    function GuestWorkbench() {
+      const access = useBoltAccess()!;
+      const [draft, setDraft] = useState('');
+
+      return (
+        <div data-testid="guest-workbench">
+          <input aria-label="Prompt draft" value={draft} onChange={(event) => setDraft(event.target.value)} />
+          <button
+            type="button"
+            onClick={() => {
+              void access.requireAiAccess?.('Discuss code with AI').then((ok) => {
+                aiResults.push(ok);
+              });
+            }}
+          >
+            Send AI
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      const view = render(
+        <BoltRuntimeBoundary onAccountSwitchReload={onReload}>
+          <GuestWorkbench />
+        </BoltRuntimeBoundary>,
+      );
+
+      // Cold guest visit renders immediately without passively opening Nimi Center or touching IndexedDB.
+      expect(view.getByTestId('guest-workbench')).toBeTruthy();
+      expect(shell.openCenter).not.toHaveBeenCalled();
+      expect(shell.requireRuntime).not.toHaveBeenCalled();
+      expect(indexedDbOpen).not.toHaveBeenCalled();
+
+      // Guest types a draft and triggers an AI action -> requireNimiRuntime blocks & prompts, preserving draft.
+      const input = view.getByLabelText('Prompt draft') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: 'Improve typography spacing' } });
+      fireEvent.click(view.getByRole('button', { name: 'Send AI' }));
+
+      await waitFor(() => expect(aiResults).toEqual([false]));
+      expect(shell.requireRuntime).toHaveBeenCalledWith(
+        expect.objectContaining({ feature: 'Discuss code with AI', action: 'ai', slotId: 'main' }),
+      );
+      expect((view.getByLabelText('Prompt draft') as HTMLInputElement).value).toBe('Improve typography spacing');
+
+      // Guest signs in & connects with ready main slot -> draft stays intact, storage binds, AI succeeds.
+      const aliceScope = createMockScope(aliceBacking.storage, 'connection-guest-1');
+      (aliceScope.scope as unknown as { features: { modelSettings: boolean } }).features = { modelSettings: true };
+      shell.__setSlotReady(true);
+      act(() => {
+        shell.scope = aliceScope.scope as unknown as NimiAppScope;
+        shell.snapshot = {
+          ...shell.snapshot,
+          identity: {
+            status: 'signed-in',
+            user: { handle: 'alice', displayName: 'Alice', avatarUrl: null },
+            viewKey: 'identity-guest-alice',
+            signal: new AbortController().signal,
+          },
+          runtime: { status: 'connected', scope: shell.scope },
+        };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: { scope: shell.scope, viewKey: 'connection-guest-1', retained: false, reason: 'connected' },
+          }),
+        );
+      });
+
+      expect((view.getByLabelText('Prompt draft') as HTMLInputElement).value).toBe('Improve typography spacing');
+      expect(getActiveNimiStorageScope()).toBe(aliceScope.scope);
+      updateProfile({ username: 'Alice Workspace' });
+      usePluginStore.setState({ plugins: [{ id: 'p1' } as InstalledPlugin], initialized: true });
+      useToolAccessStore.getState().setMode('full-access');
+
+      fireEvent.click(view.getByRole('button', { name: 'Send AI' }));
+      await waitFor(() => expect(aiResults).toEqual([false, true]));
+
+      // Transient disconnect (retained: true) preserves mounted workspace & unsent draft, even across same-tick state-change.
+      act(() => {
+        shell.scope = null;
+        shell.snapshot = {
+          ...shell.snapshot,
+          runtime: { status: 'recovering' },
+          webView: { viewKey: 'connection-guest-1', scope: null },
+        };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: {
+              scope: null,
+              viewKey: 'connection-guest-1',
+              retained: true,
+              reason: 'transient-disconnect',
+            },
+          }),
+        );
+        shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
+      });
+
+      expect(onPrivateReset).not.toHaveBeenCalled();
+      expect(nimiSessionPostureStore.get()).toBe('retained-disconnect');
+      expect((view.getByLabelText('Prompt draft') as HTMLInputElement).value).toBe('Improve typography spacing');
+      expect(getActiveNimiStorageScope()).toBeNull();
+
+      // Sign-out (retained: false) clears private profile, plugins, tool access, workbench state, and remounts clean guest view.
+      act(() => {
+        shell.scope = null;
+        shell.snapshot = {
+          ...shell.snapshot,
+          identity: { status: 'signed-out' },
+          runtime: { status: 'disconnected' },
+        };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: { scope: null, viewKey: null, retained: false, reason: 'signed-out' },
+          }),
+        );
+      });
+
+      expect(onPrivateReset).toHaveBeenCalledTimes(1);
+      expect(profileStore.get().username).toBe('');
+      expect(usePluginStore.getState().plugins).toEqual([]);
+      expect(useToolAccessStore.getState().mode).toBe('ask-for-all');
+      expect(getActiveNimiStorageScope()).toBeNull();
+      expect((view.getByLabelText('Prompt draft') as HTMLInputElement).value).toBe('');
+      expect(indexedDbOpen).not.toHaveBeenCalled();
+    } finally {
+      unregisterReset();
+      usePluginStore.getState().reset();
+    }
+  });
+
+  it('builds a self-contained runnable sample project for guest inspection without external scripts or shell actions', () => {
+    const messages = createSampleProjectMessages();
+    expect(messages).toHaveLength(2);
+    expect(messages[0].role).toBe('user');
+    expect(messages[1].role).toBe('assistant');
+
+    const metadata = (messages[1] as { metadata?: { flags?: string[] } }).metadata;
+    expect(metadata?.flags).toContain('imported-project-files');
+
+    const assistantText = messages[1].parts
+      .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+      .map((part) => part.text)
+      .join('');
+
+    expect(assistantText).toContain('<boltArtifact id="imported-files"');
+    expect(assistantText).not.toContain('type="shell"');
+    expect(assistantText).not.toContain('type="start"');
+    expect(SAMPLE_PROJECT_FILES.map((file) => file.path)).toEqual([
+      'package.json',
+      'server.mjs',
+      'index.html',
+      'styles.css',
+      'app.js',
+      'README.md',
+    ]);
+  });
+
+  it('clears private state on nimi:revoked -> scope-change(revoked) -> state-change while signed-in without forcing reload, then returns cleanly to guest mode on sign-out', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const aliceBacking = createFakeNimiStorage();
+    const aliceScope = createMockScope(aliceBacking.storage, 'connection-revoked-1');
+
+    const shell = createMockNimiShell({
+      carrier: 'hosted-web',
+      accessMode: 'guest-preview',
+      identity: {
+        status: 'signed-in',
+        user: { handle: 'alice', displayName: 'Alice', avatarUrl: null },
+        viewKey: 'identity-revoked-alice',
+        signal: new AbortController().signal,
+      },
+      scope: aliceScope.scope,
+      slotReady: true,
+    });
+
+    const onReload = vi.fn();
+    const onPrivateReset = vi.fn();
+    const unregisterReset = registerPrivateSessionResetHandler(onPrivateReset);
+
+    function DraftView() {
+      const [draft, setDraft] = useState('');
+
+      return <input aria-label="Private draft" value={draft} onChange={(event) => setDraft(event.target.value)} />;
+    }
+
+    try {
+      const view = render(
+        <BoltRuntimeBoundary onAccountSwitchReload={onReload}>
+          <DraftView />
+        </BoltRuntimeBoundary>,
+      );
+
+      expect(getActiveNimiStorageScope()).toBe(aliceScope.scope);
+      expect(nimiSessionPostureStore.get()).toBe('connected');
+
+      const dbBeforeRevoke = await openDatabase();
+      expect(dbBeforeRevoke).toBeDefined();
+
+      updateProfile({ username: 'Alice Private' });
+      usePluginStore.setState({ plugins: [{ id: 'p-revoked' } as InstalledPlugin], initialized: true });
+      useToolAccessStore.getState().setMode('full-access');
+      fireEvent.change(view.getByLabelText('Private draft'), { target: { value: 'Secret work' } });
+
+      // Same-tick revocation burst while identity remains signed-in (matching app-shell@0.27.0).
+      act(() => {
+        shell.scope = null;
+        shell.snapshot = {
+          ...shell.snapshot,
+          runtime: { status: 'disconnected' },
+          pendingRevocation: true,
+          issue: {
+            area: 'runtime',
+            reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
+            message: 'Paused in Home',
+          },
+          webView: null,
+        };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:revoked', { detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' } }),
+        );
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: { scope: null, viewKey: null, retained: false, reason: 'revoked' },
+          }),
+        );
+        shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
+      });
+
+      // Must NOT blow away <nimi-shell>'s revocation UI with window.location.reload().
+      expect(onReload).not.toHaveBeenCalled();
+      expect(onPrivateReset).toHaveBeenCalledTimes(1);
+      expect(getActiveNimiStorageScope()).toBeNull();
+      expect(nimiSessionPostureStore.get()).toBe('guest');
+      expect(profileStore.get().username).toBe('');
+      expect(usePluginStore.getState().plugins).toEqual([]);
+      expect(useToolAccessStore.getState().mode).toBe('ask-for-all');
+      expect((view.getByLabelText('Private draft') as HTMLInputElement).value).toBe('');
+      await expect(getAll(dbBeforeRevoke!)).rejects.toThrow('Nimi storage session is no longer active.');
+
+      // Explicit sign-out transitions cleanly to guest mode with zero reload.
+      act(() => {
+        shell.snapshot = {
+          ...shell.snapshot,
+          identity: { status: 'signed-out' },
+          runtime: { status: 'disconnected' },
+          pendingRevocation: false,
+          issue: null,
+        };
+        shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
+      });
+
+      expect(onReload).not.toHaveBeenCalled();
+      expect(nimiSessionPostureStore.get()).toBe('guest');
+      expect(view.getByLabelText('Private draft')).toBeTruthy();
+
+      // Same-account fresh admission after explicit sign-out works without reload, while old handle stays rejected.
+      const aliceScope2 = createMockScope(aliceBacking.storage, 'connection-revoked-2');
+      act(() => {
+        shell.scope = aliceScope2.scope as unknown as NimiAppScope;
+        shell.snapshot = {
+          ...shell.snapshot,
+          identity: {
+            status: 'signed-in',
+            user: { handle: 'alice', displayName: 'Alice', avatarUrl: null },
+            viewKey: 'identity-revoked-alice',
+            signal: new AbortController().signal,
+          },
+          runtime: { status: 'connected', scope: shell.scope },
+        };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: { scope: shell.scope, viewKey: 'connection-revoked-2', retained: false, reason: 'connected' },
+          }),
+        );
+      });
+
+      expect(onReload).not.toHaveBeenCalled();
+      expect(getActiveNimiStorageScope()).toBe(aliceScope2.scope);
+      await expect(getAll(dbBeforeRevoke!)).rejects.toThrow('Nimi storage session is no longer active.');
+
+      // session-changed (retained: false) clears private stores cleanly without reloading.
+      updateProfile({ username: 'Alice Session 2' });
+      usePluginStore.setState({ plugins: [{ id: 'p-s2' } as InstalledPlugin], initialized: true });
+      useToolAccessStore.getState().setMode('full-access');
+      act(() => {
+        shell.scope = null;
+        shell.snapshot = { ...shell.snapshot, runtime: { status: 'disconnected' }, webView: null };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: { scope: null, viewKey: null, retained: false, reason: 'session-changed' },
+          }),
+        );
+      });
+
+      expect(onReload).not.toHaveBeenCalled();
+      expect(profileStore.get().username).toBe('');
+      expect(usePluginStore.getState().plugins).toEqual([]);
+      expect(useToolAccessStore.getState().mode).toBe('ask-for-all');
+      expect(nimiSessionPostureStore.get()).toBe('guest');
+
+      // Cross-account switch to Bob MUST trigger reload.
+      const bobScope = createMockScope(createFakeNimiStorage().storage, 'connection-bob');
+      act(() => {
+        shell.scope = bobScope.scope as unknown as NimiAppScope;
+        shell.snapshot = {
+          ...shell.snapshot,
+          identity: {
+            status: 'signed-in',
+            user: { handle: 'bob', displayName: 'Bob', avatarUrl: null },
+            viewKey: 'identity-revoked-bob',
+            signal: new AbortController().signal,
+          },
+          runtime: { status: 'connected', scope: shell.scope },
+        };
+        shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
+      });
+
+      expect(onReload).toHaveBeenCalledTimes(1);
+    } finally {
+      unregisterReset();
+      usePluginStore.getState().reset();
+    }
+  });
+
+  it('holds checking posture across cold-restore signed-in + disconnected pre-connect window and settles to guest if connectRuntime never starts', () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    vi.useFakeTimers();
+
+    try {
+      // (a) Cold restore: checking -> signed-in + disconnected -> connecting -> connected (never flashes guest).
+      const shell = createMockNimiShell({
+        carrier: 'hosted-web',
+        accessMode: 'guest-preview',
+        identity: { status: 'checking' },
+        scope: null,
+      });
+
+      const observedPostures: string[] = [nimiSessionPostureStore.get()];
+
+      const unsub = nimiSessionPostureStore.listen((posture) => {
+        observedPostures.push(posture);
+      });
+
+      const firstView = render(
+        <BoltRuntimeBoundary>
+          <div data-testid="cold-restore">ok</div>
+        </BoltRuntimeBoundary>,
+      );
+
+      expect(nimiSessionPostureStore.get()).toBe('checking');
+
+      // Intermediate snapshot published inside navigator.locks.request before connectRuntime() runs.
+      act(() => {
+        shell.snapshot = {
+          ...shell.snapshot,
+          identity: {
+            status: 'signed-in',
+            user: { handle: 'alice', displayName: 'Alice', avatarUrl: null },
+            viewKey: 'identity-cold-alice',
+            signal: new AbortController().signal,
+          },
+          runtime: { status: 'disconnected' },
+          issue: null,
+          webView: null,
+        };
+        shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
+      });
+
+      expect(nimiSessionPostureStore.get()).toBe('checking');
+      expect(observedPostures).not.toContain('guest');
+
+      // connectRuntime() starts shortly after and cancels the grace timer.
+      act(() => {
+        vi.advanceTimersByTime(50);
+        shell.snapshot = { ...shell.snapshot, runtime: { status: 'connecting' } };
+        shell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: shell.snapshot } }));
+        vi.advanceTimersByTime(500);
+      });
+
+      expect(nimiSessionPostureStore.get()).toBe('checking');
+      expect(observedPostures).not.toContain('guest');
+
+      // Runtime finishes connecting.
+      const aliceScope = createMockScope(createFakeNimiStorage().storage, 'connection-cold-1');
+      act(() => {
+        shell.scope = aliceScope.scope as unknown as NimiAppScope;
+        shell.snapshot = { ...shell.snapshot, runtime: { status: 'connected', scope: shell.scope } };
+        shell.dispatchEvent(
+          new CustomEvent('nimi:scope-change', {
+            detail: { scope: shell.scope, viewKey: 'connection-cold-1', retained: false, reason: 'connected' },
+          }),
+        );
+      });
+
+      expect(nimiSessionPostureStore.get()).toBe('connected');
+      expect(observedPostures).not.toContain('guest');
+
+      unsub();
+      firstView.unmount();
+      document.body.innerHTML = '';
+      resetNimiStorageScopeForTests();
+
+      // (b) Reload after prior manual disconnect: signed-in + disconnected with no connecting settles to guest after grace window.
+      const manualShell = createMockNimiShell({
+        carrier: 'hosted-web',
+        accessMode: 'guest-preview',
+        identity: {
+          status: 'signed-in',
+          user: { handle: 'alice', displayName: 'Alice', avatarUrl: null },
+          viewKey: 'identity-manual-alice',
+          signal: new AbortController().signal,
+        },
+        scope: null,
+      });
+      manualShell.snapshot = {
+        ...manualShell.snapshot,
+        runtime: { status: 'disconnected' },
+        issue: null,
+        webView: null,
+      };
+
+      render(
+        <BoltRuntimeBoundary>
+          <div data-testid="manual-reload">ok</div>
+        </BoltRuntimeBoundary>,
+      );
+
+      expect(nimiSessionPostureStore.get()).toBe('checking');
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(nimiSessionPostureStore.get()).toBe('guest');
+
+      // Subsequent recheck state-change while still signed-in + disconnected must not bounce back to checking.
+      act(() => {
+        manualShell.dispatchEvent(new CustomEvent('nimi:state-change', { detail: { snapshot: manualShell.snapshot } }));
+      });
+
+      expect(nimiSessionPostureStore.get()).toBe('guest');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

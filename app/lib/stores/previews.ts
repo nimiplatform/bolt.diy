@@ -214,7 +214,7 @@ export class PreviewsStore {
 
   // Helper to extract preview ID from URL
   getPreviewId(url: string): string | null {
-    const match = url.match(/^https?:\/\/([^.]+)\.local-credentialless\.webcontainer-api\.io/);
+    const match = url.match(/^https?:\/\/([^.]+)\.local-(?:credentialless|corp)\.webcontainer-api\.io/);
     return match ? match[1] : null;
   }
 

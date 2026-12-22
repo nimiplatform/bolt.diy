@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
 import { useChatSubmission } from './useChatSubmission';
@@ -82,5 +82,41 @@ describe('Markdown quick actions', () => {
     fireEvent.click(view.getByRole('button', { name: 'Implement' }));
     expect(changeMode).toHaveBeenCalledWith('build');
     expect(send.mock.calls[0][0].parts[0].text).toMatch(/^\[Model: stored\]\n\n\[Provider: .*\]\n\nApply this$/);
+  });
+
+  it('gates quick actions on demand via async requireAiAccess without switching mode on cancel', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const send = vi.fn();
+    const build = vi.fn();
+    const requireAiAccess = vi.fn<() => Promise<boolean>>();
+
+    function Conversation() {
+      const { append } = useChatSubmission(
+        { connected: false, state: 'checking', zh: false, openCenter: vi.fn(), requireAiAccess },
+        send,
+        build,
+      );
+
+      return (
+        <Markdown html append={append} setChatMode={build} model="stored">
+          {content}
+        </Markdown>
+      );
+    }
+
+    const view = render(<Conversation />);
+
+    requireAiAccess.mockResolvedValueOnce(false);
+    fireEvent.click(view.getByRole('button', { name: 'Implement' }));
+    await waitFor(() => expect(requireAiAccess).toHaveBeenCalledTimes(1));
+    expect(build).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    requireAiAccess.mockResolvedValueOnce(true);
+    fireEvent.click(view.getByRole('button', { name: 'Implement' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].parts).toEqual([{ type: 'text', text: 'Apply this' }]);
   });
 });

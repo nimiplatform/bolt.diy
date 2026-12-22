@@ -6,6 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardFooter } from '~/comp
 import { ConfirmationDialog, SelectionDialog } from '~/components/ui/Dialog';
 import { removeSecureCookie } from '~/lib/api/secure-cookies';
 import { useDataOperations } from '~/lib/hooks/useDataOperations';
+import { isNimiMode, subscribeNimiStorageScope } from '~/lib/nimi/storage-scope';
 import { getAllChats, type Chat } from '~/lib/persistence/chats';
 import { openDatabase } from '~/lib/persistence/db';
 import { classNames } from '~/utils/classNames';
@@ -18,21 +19,29 @@ function useBoltHistoryDB() {
     let closed = false;
     let opened: IDBDatabase | undefined;
 
-    openDatabase()
-      .then((database) => {
-        if (closed) {
-          database?.close();
-          return;
-        }
+    const refresh = () => {
+      openDatabase()
+        .then((database) => {
+          if (closed) {
+            database?.close();
+            return;
+          }
 
-        opened = database;
-        setDb(database ?? null);
-      })
-      .catch(() => toast.error('Could not open chat history.'))
-      .finally(() => setIsLoading(false));
+          opened?.close();
+          opened = database;
+          setDb(database ?? null);
+        })
+        .catch(() => toast.error('Could not open chat history.'))
+        .finally(() => setIsLoading(false));
+    };
+
+    refresh();
+
+    const unsubscribe = isNimiMode() ? subscribeNimiStorageScope(refresh) : undefined;
 
     return () => {
       closed = true;
+      unsubscribe?.();
       opened?.close();
     };
   }, []);
@@ -145,29 +154,48 @@ export function DataTab() {
 
   // Load available chats
   useEffect(() => {
-    if (db) {
-      console.log('Loading chats from boltHistory database', {
-        name: db.name,
-        version: db.version,
-        objectStoreNames: Array.from(db.objectStoreNames),
+    if (!db) {
+      setAvailableChats([]);
+      setChatItems([]);
+
+      return undefined;
+    }
+
+    let active = true;
+
+    console.log('Loading chats from boltHistory database', {
+      name: db.name,
+      version: db.version,
+      objectStoreNames: Array.from(db.objectStoreNames),
+    });
+
+    getAllChats(db)
+      .then((chats) => {
+        if (!active) {
+          return;
+        }
+
+        console.log('Found chats:', chats.length);
+
+        // Cast to ExtendedChat to handle additional properties
+        const extendedChats = chats as ExtendedChat[];
+        setAvailableChats(extendedChats);
+
+        // Create ChatItems for selection dialog
+        setChatItems(extendedChats.map((chat) => createChatItem(chat)));
+      })
+      .catch((error) => {
+        if (!active) {
+          return;
+        }
+
+        console.error('Error loading chats:', error);
+        toast.error('Failed to load chats: ' + (error instanceof Error ? error.message : 'Unknown error'));
       });
 
-      getAllChats(db)
-        .then((chats) => {
-          console.log('Found chats:', chats.length);
-
-          // Cast to ExtendedChat to handle additional properties
-          const extendedChats = chats as ExtendedChat[];
-          setAvailableChats(extendedChats);
-
-          // Create ChatItems for selection dialog
-          setChatItems(extendedChats.map((chat) => createChatItem(chat)));
-        })
-        .catch((error) => {
-          console.error('Error loading chats:', error);
-          toast.error('Failed to load chats: ' + (error instanceof Error ? error.message : 'Unknown error'));
-        });
-    }
+    return () => {
+      active = false;
+    };
   }, [db]);
 
   // Handle file input changes

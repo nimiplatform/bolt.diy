@@ -638,4 +638,251 @@ describe('useChatHistory chat switching', () => {
     expect(result.current.chatChanged).toBe(false);
     expect(result.current.initialMessages).toEqual([]);
   });
+
+  it('loads imported sample projects ephemerally in Nimi guest mode and persists them once signed in', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const mod = await import('./useChatHistory');
+    const previousDb = mod.persistenceDbStore.get();
+    routeId = undefined;
+    mod.persistenceDbStore.set(undefined);
+
+    try {
+      const { result } = renderHook(() => mod.useChatHistory());
+      await waitFor(() => expect(result.current.ready).toBe(true));
+
+      const sampleMessages: UIMessage[] = [
+        { id: 'sample-u', role: 'user', parts: [{ type: 'text', text: 'Open sample' }] },
+        { id: 'sample-a', role: 'assistant', parts: [{ type: 'text', text: 'Loaded sample' }] },
+      ];
+
+      await act(async () => {
+        await result.current.importChat('Reading Room (Sample)', sampleMessages);
+      });
+
+      expect(result.current.initialMessages).toEqual(sampleMessages);
+      expect(mod.description.get()).toBe('Reading Room (Sample)');
+      expect(mod.chatId.get()).toBeUndefined();
+
+      // Signing in binds persistenceDbStore without wiping the open ephemeral sample project.
+      act(() => {
+        mod.persistenceDbStore.set(previousDb);
+      });
+
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(result.current.initialMessages).toEqual(sampleMessages);
+      expect(mod.description.get()).toBe('Reading Room (Sample)');
+
+      vi.mocked(createChatWithNextId).mockClear();
+
+      await act(async () => {
+        await result.current.storeMessageHistory([
+          ...sampleMessages,
+          { id: 'follow-up', role: 'user', parts: [{ type: 'text', text: 'Add dark mode' }] },
+        ]);
+      });
+
+      expect(createChatWithNextId).toHaveBeenCalledTimes(1);
+    } finally {
+      mod.persistenceDbStore.set(previousDb);
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('preserves /chat/:id, mounted chat state, and workbench across retained transient disconnect and reconnect', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const storageScope = await import('~/lib/nimi/storage-scope');
+    const mod = await import('./useChatHistory');
+    const previousDb = mod.persistenceDbStore.get();
+    routeId = 'chat-a';
+    storageScope.setNimiSessionPosture('connected');
+    mod.persistenceDbStore.set(previousDb);
+
+    try {
+      const readyHistory: boolean[] = [];
+
+      const { result } = renderHook(() => {
+        const state = mod.useChatHistory();
+        readyHistory.push(state.ready);
+
+        return state;
+      });
+
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(result.current.initialMessages).toHaveLength(2);
+      expect(mod.chatId.get()).toBe('1');
+
+      resetWorkbench.mockClear();
+      navigate.mockClear();
+      readyHistory.length = 0;
+
+      // Transient disconnect (retained: true): scope drops while posture becomes retained-disconnect.
+      act(() => {
+        storageScope.setNimiSessionPosture('retained-disconnect');
+        mod.persistenceDbStore.set(undefined);
+      });
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(resetWorkbench).not.toHaveBeenCalled();
+      expect(result.current.ready).toBe(true);
+      expect(result.current.initialMessages).toHaveLength(2);
+      expect(mod.chatId.get()).toBe('1');
+
+      // Reconnect with a fresh DB handle on the same route must NOT unmount ChatImpl or reset workbench.
+      const reconnectedDb = { ...previousDb } as IDBDatabase;
+      act(() => {
+        storageScope.setNimiSessionPosture('connected');
+        mod.persistenceDbStore.set(reconnectedDb);
+      });
+
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(navigate).not.toHaveBeenCalled();
+      expect(resetWorkbench).not.toHaveBeenCalled();
+      expect(readyHistory).not.toContain(false);
+      expect(result.current.chatChanged).toBe(false);
+      expect(result.current.initialMessages).toHaveLength(2);
+      expect(mod.chatId.get()).toBe('1');
+    } finally {
+      mod.persistenceDbStore.set(previousDb);
+      storageScope.setNimiSessionPosture('checking');
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('does not redirect cold /chat/:id deep links while Nimi session is still checking, then loads once connected or redirects when signed-out', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const storageScope = await import('~/lib/nimi/storage-scope');
+    const mod = await import('./useChatHistory');
+    const previousDb = mod.persistenceDbStore.get();
+    routeId = 'chat-a';
+    storageScope.setNimiSessionPosture('checking');
+    mod.persistenceDbStore.set(undefined);
+
+    try {
+      const { result, unmount } = renderHook(() => mod.useChatHistory());
+
+      // While checking, stay on /chat/chat-a and do not redirect to /.
+      expect(navigate).not.toHaveBeenCalled();
+      expect(result.current.ready).toBe(false);
+
+      // Session restores -> chat loads cleanly without redirecting.
+      act(() => {
+        storageScope.setNimiSessionPosture('connected');
+        mod.persistenceDbStore.set(previousDb);
+      });
+
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(navigate).not.toHaveBeenCalled();
+      expect(result.current.initialMessages).toHaveLength(2);
+      expect(mod.chatId.get()).toBe('1');
+
+      unmount();
+
+      // Genuine signed-out visitor on /chat/chat-a redirects cleanly once checking completes as guest.
+      navigate.mockClear();
+      storageScope.setNimiSessionPosture('checking');
+      mod.persistenceDbStore.set(undefined);
+
+      const guestView = renderHook(() => mod.useChatHistory());
+      expect(navigate).not.toHaveBeenCalled();
+
+      act(() => {
+        storageScope.setNimiSessionPosture('guest');
+      });
+
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/', { replace: true }));
+      expect(guestView.result.current.ready).toBe(true);
+    } finally {
+      mod.persistenceDbStore.set(previousDb);
+      storageScope.setNimiSessionPosture('checking');
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('does not treat a route switch during retained-disconnect as sameRoute and keeps chatChanged stable on / reconnect', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+
+    const storageScope = await import('~/lib/nimi/storage-scope');
+    const mod = await import('./useChatHistory');
+    const previousDb = mod.persistenceDbStore.get();
+    routeId = 'chat-a';
+    storageScope.setNimiSessionPosture('connected');
+    mod.persistenceDbStore.set(previousDb);
+
+    try {
+      const { result, rerender } = renderHook(() => mod.useChatHistory());
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(mod.chatId.get()).toBe('1');
+
+      // Enter retained-disconnect on chat-a, then navigate to chat-b while still disconnected.
+      act(() => {
+        storageScope.setNimiSessionPosture('retained-disconnect');
+        mod.persistenceDbStore.set(undefined);
+      });
+
+      routeId = 'chat-b';
+      rerender();
+
+      resetWorkbench.mockClear();
+
+      // Reconnecting on chat-b must NOT treat chat-b as sameRoute; it must load chat-b.
+      const reconnectedDb1 = { ...previousDb } as IDBDatabase;
+      act(() => {
+        storageScope.setNimiSessionPosture('connected');
+        mod.persistenceDbStore.set(reconnectedDb1);
+      });
+
+      await waitFor(() => expect(mod.chatId.get()).toBe('2'));
+      expect(resetWorkbench).toHaveBeenCalledTimes(1);
+
+      // Navigating /chat/chat-b -> / while in retained-disconnect must also not falsely match sameRoute on reconnect.
+      act(() => {
+        storageScope.setNimiSessionPosture('retained-disconnect');
+        mod.persistenceDbStore.set(undefined);
+      });
+
+      routeId = undefined;
+      rerender();
+
+      resetWorkbench.mockClear();
+
+      const reconnectedDbToHome = { ...previousDb } as IDBDatabase;
+      act(() => {
+        storageScope.setNimiSessionPosture('connected');
+        mod.persistenceDbStore.set(reconnectedDbToHome);
+      });
+
+      await waitFor(() => {
+        expect(result.current.ready).toBe(true);
+        expect(result.current.chatChanged).toBe(true);
+      });
+      expect(mod.chatId.get()).toBeUndefined();
+      expect(resetWorkbench).toHaveBeenCalledTimes(1);
+
+      // Retained-disconnect + reconnect while already on / after leaving a chat must leave chatChanged untouched.
+      resetWorkbench.mockClear();
+
+      act(() => {
+        storageScope.setNimiSessionPosture('retained-disconnect');
+        mod.persistenceDbStore.set(undefined);
+      });
+
+      const reconnectedDb2 = { ...previousDb } as IDBDatabase;
+      act(() => {
+        storageScope.setNimiSessionPosture('connected');
+        mod.persistenceDbStore.set(reconnectedDb2);
+      });
+
+      // On /, chatChanged must remain untouched so ChatImpl does not re-run setInput('').
+      expect(result.current.ready).toBe(true);
+      expect(result.current.chatChanged).toBe(true);
+      expect(resetWorkbench).not.toHaveBeenCalled();
+    } finally {
+      mod.persistenceDbStore.set(previousDb);
+      storageScope.setNimiSessionPosture('checking');
+      vi.unstubAllEnvs();
+    }
+  });
 });

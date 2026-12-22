@@ -18,7 +18,7 @@ import { STARTER_BUILD_FLAG } from '~/lib/common/starterBuild';
 import { useMessageParser, usePromptEnhancer, useShortcuts } from '~/lib/hooks';
 import { useSettings } from '~/lib/hooks/useSettings';
 import { createNimiChatTransport } from '~/lib/nimi/chat-transport.client';
-import { useBoltAccess } from '~/lib/nimi/workspace-access';
+import { isNimiConnectionRequiredError, useBoltAccess } from '~/lib/nimi/workspace-access';
 import { journeys } from '~/lib/performance/metrics';
 import { description, useChatHistory } from '~/lib/persistence';
 import {
@@ -248,8 +248,12 @@ export const ChatImpl = memo(
     const initializePlugins = usePluginStore((state) => state.initialize);
 
     useEffect(() => {
+      if (import.meta.env.BOLT_NIMI && !runtime?.connected) {
+        return;
+      }
+
       void initializePlugins();
-    }, [initializePlugins]);
+    }, [initializePlugins, runtime?.connected]);
     useEffect(() => {
       if (!import.meta.env.BOLT_NIMI) {
         void initializeMcp();
@@ -896,6 +900,14 @@ export const ChatImpl = memo(
 
     const handleError = useCallback(
       (error: any, context: 'chat' | 'template' | 'llmcall' = 'chat') => {
+        if (isNimiConnectionRequiredError(error)) {
+          stop();
+          setFakeLoading(false);
+          setProgressAnnotations([]);
+
+          return;
+        }
+
         logger.error(`${context} request failed`, error);
 
         stop();
@@ -1063,20 +1075,22 @@ export const ChatImpl = memo(
       setAgentMode(true);
     });
 
-    const sendMessage = async (_event: React.UIEvent, messageInput?: string) => {
-      if (!ensureReady()) {
-        return;
-      }
-
+    const sendMessage = async (_event: React.UIEvent, messageInput?: string): Promise<boolean> => {
       const messageContent = messageInput || input;
 
       if (!messageContent?.trim() && uploadedFiles.length === 0 && terminalContexts.length === 0) {
-        return;
+        return false;
       }
 
       if (isLoading) {
         abort();
-        return;
+        return false;
+      }
+
+      const feature = chatMode === 'build' ? 'Build project changes with AI' : 'Discuss code with AI';
+
+      if (!(await ensureReady(feature))) {
+        return false;
       }
 
       let finalMessageContent = messageContent;
@@ -1164,7 +1178,7 @@ export const ChatImpl = memo(
 
               textareaRef.current?.blur();
 
-              return;
+              return true;
             }
           }
         }
@@ -1194,7 +1208,7 @@ export const ChatImpl = memo(
 
         textareaRef.current?.blur();
 
-        return;
+        return true;
       }
 
       if (error != null) {
@@ -1230,6 +1244,8 @@ export const ChatImpl = memo(
       resetEnhancer();
 
       textareaRef.current?.blur();
+
+      return true;
     };
 
     /*

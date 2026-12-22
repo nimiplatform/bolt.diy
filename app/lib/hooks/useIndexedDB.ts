@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { isNimiMode } from '~/lib/nimi/storage-scope';
+import { isNimiMode, subscribeNimiStorageScope } from '~/lib/nimi/storage-scope';
 import { openDatabase } from '~/lib/persistence/db';
 
 /**
@@ -83,8 +83,15 @@ export function useIndexedDB() {
 
     void initDB();
 
+    const unsubscribe = isNimiMode()
+      ? subscribeNimiStorageScope(() => {
+          void initDB();
+        })
+      : undefined;
+
     return () => {
       active = false;
+      unsubscribe?.();
 
       if (openedDatabase) {
         openedDatabase.close();
