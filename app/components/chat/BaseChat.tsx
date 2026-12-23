@@ -34,6 +34,7 @@ import { StickToBottom, useStickToBottomContext } from '~/lib/hooks';
 import type { ModelInfo } from '~/lib/modules/llm/types';
 import { expoUrlAtom } from '~/lib/stores/qrCodeStore';
 import { workbenchStore } from '~/lib/stores/workbench';
+import { workbenchStatus } from '~/lib/webcontainer/startup';
 import type { ActionAlert, DeployAlert, LlmErrorAlertType } from '~/types/actions';
 import type { ProgressAnnotation } from '~/types/context';
 import type { DesignScheme } from '~/types/design-scheme';
@@ -157,6 +158,8 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
 
     const expoUrl = useStore(expoUrlAtom);
     const showWorkbench = useStore(workbenchStore.showWorkbench);
+    const startup = useStore(workbenchStatus);
+    const canUseWorkbench = !import.meta.env.BOLT_NIMI || startup === 'ready';
     const [qrModalOpen, setQrModalOpen] = useState(false);
 
     useEffect(() => {
@@ -408,7 +411,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
         data-chat-visible={showChat}
       >
         <ClientOnly>{() => <Menu />}</ClientOnly>
-        {chatStarted && showChat && !showWorkbench && (
+        {chatStarted && canUseWorkbench && showChat && !showWorkbench && (
           <WorkbenchReopenButton onClick={() => workbenchStore.showWorkbench.set(true)} />
         )}
         <div className="flex flex-col lg:flex-row overflow-y-auto w-full h-full">
@@ -420,7 +423,9 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
                 </h1>
                 <p className="text-md lg:text-xl mb-8 text-bolt-elements-textSecondary animate-fade-in animation-delay-200">
                   {import.meta.env.BOLT_NIMI
-                    ? 'Discuss a change, or switch to Build to edit files and run your project.'
+                    ? canUseWorkbench
+                      ? 'Discuss a change, or switch to Build to edit files and run your project.'
+                      : 'Ask a question about your code or discuss a change.'
                     : 'Bring ideas to life in seconds or get help on existing projects.'}
                 </p>
               </div>
@@ -531,7 +536,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
               </div>
             </StickToBottom>
             <div className="flex flex-col justify-center">
-              {!chatStarted && (
+              {!chatStarted && canUseWorkbench && (
                 <div className="flex justify-center gap-2">
                   <ImportFolderButton
                     importChat={importChat}
@@ -579,7 +584,7 @@ export const BaseChat = React.forwardRef<HTMLDivElement, BaseChatProps>(
               </div>
             </div>
           </div>
-          {chatStarted && (
+          {chatStarted && canUseWorkbench && (
             <ClientOnly>
               {() => (
                 <Suspense fallback={null}>

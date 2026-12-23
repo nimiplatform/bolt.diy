@@ -1,4 +1,5 @@
-import { memo, useMemo, useRef } from 'react';
+import { useStore } from '@nanostores/react';
+import { memo, useMemo, useRef, type ComponentProps } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import type { BundledLanguage } from 'shiki';
 import { Artifact, openArtifactInWorkbench } from './Artifact';
@@ -7,11 +8,20 @@ import styles from './Markdown.module.scss';
 import ThoughtBox from './ThoughtBox';
 import type { ChatAppend } from './useChatSubmission';
 import { createMessage } from '~/lib/persistence/messageMigration';
+import { workbenchStatus } from '~/lib/webcontainer/startup';
 import type { ProviderInfo } from '~/types/model';
 import { createScopedLogger } from '~/utils/logger';
 import { rehypePlugins, remarkPlugins, stripCodeFenceFromArtifact } from '~/utils/markdown';
 
 const logger = createScopedLogger('MarkdownComponent');
+
+// Frozen Markdown blocks keep their original props while the workbench starts.
+function QuickActionButton(props: ComponentProps<'button'> & { 'data-type': unknown }) {
+  const status = useStore(workbenchStatus);
+  const needsWorkbench = props['data-type'] === 'implement' || props['data-type'] === 'file';
+
+  return <button {...props} disabled={Boolean(import.meta.env.BOLT_NIMI && needsWorkbench && status !== 'ready')} />;
+}
 
 interface MarkdownProps {
   children: string;
@@ -279,7 +289,7 @@ export const Markdown = memo(
             const iconClass = iconClassMap[safeType] ?? 'i-ph:question';
 
             return (
-              <button
+              <QuickActionButton
                 className="rounded-md justify-center px-3 py-1.5 text-xs bg-bolt-elements-item-backgroundAccent text-bolt-elements-item-contentAccent opacity-90 hover:opacity-100 flex items-center gap-2 cursor-pointer"
                 data-type={type}
                 data-message={message}
@@ -331,7 +341,7 @@ export const Markdown = memo(
               >
                 <div className={`text-lg ${iconClass}`} />
                 {children}
-              </button>
+              </QuickActionButton>
             );
           }
 

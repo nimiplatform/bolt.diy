@@ -669,7 +669,14 @@ export class FilesStore {
   }
 
   async #init() {
-    const webcontainer = await this.#webcontainer;
+    let webcontainer: WebContainer;
+
+    try {
+      webcontainer = await this.#webcontainer;
+    } catch {
+      // Startup reports the failure. There is no filesystem to watch.
+      return;
+    }
 
     // Clean up any files that were previously deleted
     this.#cleanupDeletedFiles();

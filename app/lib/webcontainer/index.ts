@@ -1,5 +1,6 @@
 import inspectorScript from '/assets/preview-inspector.js?raw';
 import { WebContainer } from '@webcontainer/api';
+import { BlockedWorkbenchError, bootWorkbench, workbenchStatus } from './startup';
 import { WORK_DIR_NAME } from '~/utils/constants';
 import { cleanStackTrace } from '~/utils/stacktrace';
 
@@ -24,11 +25,14 @@ if (!import.meta.env.SSR) {
     import.meta.hot?.data.webcontainer ??
     Promise.resolve()
       .then(() => {
-        return WebContainer.boot({
-          coep: import.meta.env.BOLT_NIMI ? 'require-corp' : 'credentialless',
-          workdirName: WORK_DIR_NAME,
-          forwardPreviewErrors: true, // Enable error forwarding from iframes
-        });
+        const boot = () =>
+          WebContainer.boot({
+            coep: import.meta.env.BOLT_NIMI ? 'require-corp' : 'credentialless',
+            workdirName: WORK_DIR_NAME,
+            forwardPreviewErrors: true,
+          });
+
+        return import.meta.env.BOLT_NIMI ? bootWorkbench(boot) : boot();
       })
       .then(async (webcontainer) => {
         const { workbenchStore } = await import('~/lib/stores/workbench');
@@ -57,6 +61,14 @@ if (!import.meta.env.SSR) {
 
         return webcontainer;
       });
+
+  webcontainer.then(
+    () => workbenchStatus.set('ready'),
+    (error) => {
+      workbenchStatus.set(error instanceof BlockedWorkbenchError ? 'blocked' : 'failed');
+      console.error('WebContainer startup failed', error);
+    },
+  );
 
   if (import.meta.hot) {
     import.meta.hot.data.webcontainer = webcontainer;

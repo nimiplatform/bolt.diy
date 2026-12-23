@@ -171,7 +171,14 @@ export class PreviewsStore {
   }
 
   async #init() {
-    const webcontainer = await this.#webcontainer;
+    let webcontainer: WebContainer;
+
+    try {
+      webcontainer = await this.#webcontainer;
+    } catch {
+      // Startup reports the failure. There are no preview events to subscribe to.
+      return;
+    }
 
     // Listen for server ready events
     webcontainer.on('server-ready', (port, url) => {

@@ -33,6 +33,7 @@ import type { FileMap } from '~/lib/stores/files';
 import { logStore } from '~/lib/stores/logs'; // Import logStore
 import { workbenchStore } from '~/lib/stores/workbench';
 import { webcontainer } from '~/lib/webcontainer';
+import { workbenchStatus } from '~/lib/webcontainer/startup';
 import type { ContextAnnotation } from '~/types/context';
 import { MODEL_REGEX, PROVIDER_REGEX, WORK_DIR } from '~/utils/constants';
 import { detectProjectCommands, type ProjectCommands } from '~/utils/projectCommands';
@@ -344,13 +345,33 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
               startingIdx = -1;
             }
 
-            let filteredMessages = storedMessages.messages.slice(startingIdx + 1, endingIdx);
-            let archivedMessages: UIMessage[] = [];
-            let restoredProject: ProjectCommands | undefined;
+            let archivedThrough = startingIdx;
 
-            if (startingIdx >= 0) {
-              archivedMessages = storedMessages.messages.slice(0, startingIdx + 1);
+            if (isNimiMode() && workbenchStatus.get() !== 'ready') {
+              const lastImport = storedMessages.messages.findLastIndex(
+                (message, index) => index < endingIdx && hasMessageFlag(message, 'imported-project-files'),
+              );
+
+              const hasProject = lastImport >= 0 || (startingIdx >= 0 && Object.keys(validSnapshot.files).length > 0);
+
+              if (hasProject && workbenchStatus.get() === 'starting') {
+                await webcontainer.catch(() => undefined);
+
+                if (!isCurrentLoad()) {
+                  return;
+                }
+              }
+
+              // Archived messages remain visible without replaying file actions or sending old imports to the model.
+              if (workbenchStatus.get() !== 'ready') {
+                archivedThrough = Math.max(startingIdx, lastImport);
+                startingIdx = -1;
+              }
             }
+
+            let filteredMessages = storedMessages.messages.slice(archivedThrough + 1, endingIdx);
+            let archivedMessages = storedMessages.messages.slice(0, archivedThrough + 1);
+            let restoredProject: ProjectCommands | undefined;
 
             if (startingIdx >= 0 && (switchedChat || rewindId)) {
               await restoreSnapshot(validSnapshot, isCurrentLoad);
@@ -817,7 +838,8 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
           return;
         }
 
-        if (!isStreaming) {
+        // Discuss can save chat messages without replacing an unopened project with an empty snapshot.
+        if (!isStreaming && (!isNimiMode() || workbenchStatus.get() === 'ready')) {
           /*
            * Final file actions and assistant tool calls must finish before the
            * snapshot is captured, otherwise a newer chat record can point at an

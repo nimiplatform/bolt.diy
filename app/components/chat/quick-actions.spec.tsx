@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
 import { useChatSubmission } from './useChatSubmission';
 import { StreamingMessageParser } from '~/lib/runtime/message-parser';
+import { workbenchStatus } from '~/lib/webcontainer/startup';
 
 vi.mock('./Artifact', () => ({ Artifact: () => null, openArtifactInWorkbench: vi.fn() }));
 vi.mock('./CodeBlock', () => ({ CodeBlock: () => null }));
@@ -18,9 +19,35 @@ const content = new StreamingMessageParser().parse(
 );
 
 describe('Markdown quick actions', () => {
+  beforeEach(() => {
+    workbenchStatus.set('ready');
+  });
+
   afterEach(() => {
     cleanup();
+    workbenchStatus.set('starting');
     vi.unstubAllEnvs();
+  });
+
+  it('keeps Discuss available without a workbench and never starts Build from a frozen action', () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    workbenchStatus.set('starting');
+
+    const send = vi.fn();
+
+    const view = render(
+      <Markdown html append={send}>
+        {content}
+      </Markdown>,
+    );
+
+    const implement = view.getByRole('button', { name: 'Implement' });
+    expect(implement.hasAttribute('disabled')).toBe(true);
+    act(() => workbenchStatus.set('blocked'));
+    fireEvent.click(implement);
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole('button', { name: 'Explain' }));
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('checks the latest connection and model before sending or switching to Build', () => {

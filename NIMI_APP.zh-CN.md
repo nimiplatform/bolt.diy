@@ -1,8 +1,10 @@
 # bolt.diy
 
-用 **Open Sample** 打开内置示例，用 **Import ZIP** 或 **Import Folder** 导入项目，也可以直接描述想做的应用。在 Nimi Center 选择讨论和构建共用的文本模型。工作区资料按用户保存在本机。管理 Nimi 账号时，请打开 Nimi Center。
+在 Nimi Center 选择文本模型，用**讨论（Discuss）**询问代码问题。工作区资料按用户保存在本机。管理 Nimi 账号时，请打开 Nimi Center。
 
-- **讨论（Discuss）** 可以询问代码问题。模型会收到当前项目的文本文件，讨论过程不会调用项目工具。
+安装版窗口可能阻止 StackBlitz 工作台启动，此时仍可讨论代码。要操作项目文件，请[在浏览器中打开 bolt.diy](https://bolt-diy.nimi.xyz/)。链接不会带上对话或本机文件。请在浏览器中用 **Open Sample** 打开内置示例，或用 **Import ZIP**、**Import Folder** 另行选择要导入的项目。
+
+- **讨论（Discuss）** 不调用项目工具。已有项目打开时，模型会收到项目的文本文件。
 - **构建（Build）** 需要支持工具调用的模型。模型可以请求读写文件、在工作台中运行命令。请先查看请求，再决定是否允许。选用 **Full Access** 后，工具可直接执行，切换项目或重新连接后会恢复逐项确认。
 
 也可以直接打开文件，修改后点击 **Save**。在终端启动项目的开发服务，然后打开 **Preview** 查看效果。运行项目需要连接 StackBlitz WebContainers。选择 **Export → Download Code** 下载项目文本文件。浏览器支持 **Save to folder** 时，确认目标文件夹后会覆盖同名文件。请单独保管图片等二进制资源。当前版本不支持直接部署、远程 Git 导入、自定义 MCP 服务和 Browser Use Cloud。

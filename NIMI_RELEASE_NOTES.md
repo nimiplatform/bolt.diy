@@ -1,3 +1,8 @@
+# bolt.diy 1.0.6 for Nimi
+
+- When the workbench is blocked, continue in Discuss or open bolt.diy in your browser. The link carries no project files or chats.
+- Sample projects, imports and Build become available once the workbench starts. Continuing a conversation without the workbench preserves its saved project snapshot.
+
 # bolt.diy 1.0.5 for Nimi
 
 - The workbench checks workspace access when it opens and reconnects. Signing out stops access to the previous project session.

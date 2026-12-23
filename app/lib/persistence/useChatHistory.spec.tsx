@@ -2,9 +2,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { UIMessage } from 'ai';
 import { atom } from 'nanostores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getCachedSnapshot, invalidateChatCache } from './chatCache';
+import { getCachedMessages, getCachedSnapshot, invalidateChatCache } from './chatCache';
 import { createChatWithNextId } from './db';
 import { getMessageText } from './messageMigration';
+import { workbenchStatus } from '~/lib/webcontainer/startup';
 
 const { resetWorkbench, waitForExecutionQueue, setMessages, setSnapshot, mkdir, writeFile, setFiles } = vi.hoisted(
   () => ({
@@ -174,6 +175,77 @@ describe('useChatHistory chat switching', () => {
     renderHook(() => useChatHistory());
 
     await waitFor(() => expect(getCachedSnapshot).toHaveBeenCalledWith({}, '1'));
+  });
+
+  it('keeps the original transcript and saved project intact while Discuss runs without a workbench', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    workbenchStatus.set('blocked');
+
+    try {
+      vi.mocked(getCachedSnapshot).mockResolvedValueOnce({
+        chatIndex: 'chat-a-assistant',
+        files: { '/home/project/app.js': { type: 'file', content: 'saved edit', isBinary: false } },
+      });
+
+      const useChatHistory = await importHook();
+      const { result } = renderHook(() => useChatHistory());
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(result.current.archivedMessages.map(getMessageText)).toEqual(['hi', 'hello']);
+      expect(result.current.initialMessages).toEqual([]);
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(setFiles).not.toHaveBeenCalled();
+
+      const continued: UIMessage[] = [
+        ...result.current.initialMessages,
+        { id: 'question', role: 'user', parts: [{ type: 'text', text: 'Explain this' }] },
+      ];
+      await act(() => result.current.storeMessageHistory(continued));
+      expect(setMessages.mock.calls[0]).toEqual([
+        {},
+        '1',
+        [...result.current.archivedMessages, ...continued],
+        'chat-a',
+        'chat-a',
+        undefined,
+        undefined,
+      ]);
+      expect(setSnapshot).not.toHaveBeenCalled();
+    } finally {
+      workbenchStatus.set('starting');
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('displays an older import as history without replaying its file actions after a failed boot', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    workbenchStatus.set('failed');
+
+    try {
+      const imported: UIMessage = {
+        id: 'imported',
+        role: 'assistant',
+        metadata: { flags: ['imported-project-files'] },
+        parts: [{ type: 'text', text: '<boltArtifact id="imported-files">private file</boltArtifact>' }],
+      };
+
+      const question: UIMessage = { id: 'next', role: 'user', parts: [{ type: 'text', text: 'Explain this' }] };
+      vi.mocked(getCachedMessages).mockResolvedValueOnce({
+        id: '1',
+        urlId: 'chat-a',
+        description: 'Imported',
+        messages: [imported, question],
+        timestamp: '2026-12-23T10:10:00.000Z',
+      });
+
+      const useChatHistory = await importHook();
+      const { result } = renderHook(() => useChatHistory());
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(result.current.archivedMessages).toEqual([imported]);
+      expect(result.current.initialMessages).toEqual([question]);
+    } finally {
+      workbenchStatus.set('starting');
+      vi.unstubAllEnvs();
+    }
   });
 
   it('restores snapshot files and detects install and startup commands once per chat opening', async () => {

@@ -11,6 +11,7 @@ import { SendButton } from './SendButton.client';
 import { SupabaseConnection } from './SupabaseConnection';
 import { TerminalContextAttachments } from './TerminalContextAttachments';
 import { ToolAccessMenu } from './ToolAccessMenu';
+import { WorkbenchNotice } from './WorkbenchNotice';
 import { ModelSelector } from '~/components/chat/ModelSelector';
 import { SpeechRecognitionButton } from '~/components/chat/SpeechRecognition';
 import { IconButton } from '~/components/ui/IconButton';
@@ -28,6 +29,7 @@ import {
 } from '~/lib/stores/supabase';
 import { terminalContextAttachments } from '~/lib/stores/terminalContext';
 import { vercelConnection } from '~/lib/stores/vercel';
+import { workbenchStatus } from '~/lib/webcontainer/startup';
 import type { DesignScheme } from '~/types/design-scheme';
 import type { ProviderInfo } from '~/types/model';
 import { classNames } from '~/utils/classNames';
@@ -89,6 +91,7 @@ interface ChatBoxProps {
 
 export const ChatBox: React.FC<ChatBoxProps> = (props) => {
   const runtime = useBoltAccess();
+  const startup = useStore(workbenchStatus);
   const [isMcpToolsOpen, setIsMcpToolsOpen] = React.useState<boolean>();
   const [isDesignDialogOpen, setIsDesignDialogOpen] = React.useState<boolean>();
   const mcpToolsInitialized = useMCPStore((state) => state.isInitialized);
@@ -255,6 +258,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
           </ClientOnly>
         )}
       </div>
+      {import.meta.env.BOLT_NIMI && startup !== 'ready' && <WorkbenchNotice status={startup} zh={runtime?.zh} />}
       <FilePreview
         files={props.uploadedFiles}
         imageDataList={props.imageDataList}
@@ -401,7 +405,7 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
                   aria-label={runtime?.zh ? '工作模式' : 'Chat mode'}
                   className="rounded-md bg-bolt-elements-item-backgroundDefault px-2 py-1 text-xs text-bolt-elements-textPrimary"
                   value={props.chatMode}
-                  disabled={props.isStreaming}
+                  disabled={props.isStreaming || startup !== 'ready'}
                   onChange={(event) => {
                     const build = event.currentTarget.value === 'build';
                     props.setChatMode?.(build ? 'build' : 'discuss');
