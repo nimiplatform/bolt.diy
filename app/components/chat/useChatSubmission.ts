@@ -8,24 +8,26 @@ export function useChatSubmission(
   runtime: ReturnType<typeof useBoltAccess>,
   send: (message: UIMessage) => void,
   enableBuild: () => void,
+  canContinue?: () => Promise<boolean>,
 ) {
   // A frozen Markdown block retains its first handler even when the connection or model changes.
-  const current = useRef({ runtime, send, enableBuild });
-  current.current = { runtime, send, enableBuild };
+  const current = useRef({ runtime, send, enableBuild, canContinue });
+  current.current = { runtime, send, enableBuild, canContinue };
 
-  const ensureReady = useCallback(async (feature?: string): Promise<boolean> => {
+  const ensureReady = useCallback((feature?: string): boolean | Promise<boolean> => {
     const { runtime } = current.current;
+    const checkConversation = (allowed: boolean) => allowed && (current.current.canContinue?.() ?? true);
 
     if (!runtime) {
-      return true;
+      return checkConversation(true);
     }
 
     if (runtime.requireAiAccess) {
-      return runtime.requireAiAccess(feature);
+      return runtime.requireAiAccess(feature).then(checkConversation);
     }
 
     if (runtime.connected && runtime.state === 'ready') {
-      return true;
+      return checkConversation(true);
     }
 
     runtime.openCenter();
@@ -33,41 +35,32 @@ export function useChatSubmission(
     return false;
   }, []);
 
-  const append = useCallback<ChatAppend>((message, action) => {
-    const feature = action === 'implement' ? 'Implement changes with AI' : 'Discuss code with AI';
+  const append = useCallback<ChatAppend>(
+    (message, action) => {
+      const feature = action === 'implement' ? 'Implement changes with AI' : 'Discuss code with AI';
 
-    const proceed = (ready: boolean) => {
-      if (!ready) {
-        return;
+      const proceed = (ready: boolean) => {
+        if (!ready) {
+          return;
+        }
+
+        if (action === 'implement') {
+          current.current.enableBuild();
+        }
+
+        current.current.send(message);
+      };
+
+      const ready = ensureReady(feature);
+
+      if (typeof ready === 'boolean') {
+        return proceed(ready);
       }
 
-      if (action === 'implement') {
-        current.current.enableBuild();
-      }
-
-      current.current.send(message);
-    };
-
-    const { runtime } = current.current;
-
-    if (!runtime) {
-      proceed(true);
-
-      return undefined;
-    }
-
-    if (!runtime.requireAiAccess) {
-      if (runtime.connected && runtime.state === 'ready') {
-        proceed(true);
-      } else {
-        runtime.openCenter();
-      }
-
-      return undefined;
-    }
-
-    return runtime.requireAiAccess(feature).then(proceed);
-  }, []);
+      return ready.then(proceed);
+    },
+    [ensureReady],
+  );
 
   return { ensureReady, append };
 }

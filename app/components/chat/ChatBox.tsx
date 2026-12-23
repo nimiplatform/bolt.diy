@@ -258,7 +258,9 @@ export const ChatBox: React.FC<ChatBoxProps> = (props) => {
           </ClientOnly>
         )}
       </div>
-      {import.meta.env.BOLT_NIMI && startup !== 'ready' && <WorkbenchNotice status={startup} zh={runtime?.zh} />}
+      {import.meta.env.BOLT_NIMI && startup !== 'ready' && (
+        <WorkbenchNotice status={props.handleInputChange ? startup : 'loading'} zh={runtime?.zh} />
+      )}
       <FilePreview
         files={props.uploadedFiles}
         imageDataList={props.imageDataList}

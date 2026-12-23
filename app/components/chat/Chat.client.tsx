@@ -90,6 +90,7 @@ export function Chat() {
     archivedMessages,
     restoredProject,
     chatChanged,
+    canContinue,
     storeMessageHistory,
     importChat,
     exportChat,
@@ -110,6 +111,7 @@ export function Chat() {
           restoredProject={restoredProject}
           chatChanged={chatChanged}
           exportChat={exportChat}
+          canContinue={canContinue}
           storeMessageHistory={storeMessageHistory}
           importChat={importChat}
         />
@@ -156,6 +158,7 @@ interface ChatProps {
   /** True when `initialMessages` belong to a different chat than the ones they replace. */
   chatChanged: boolean;
 
+  canContinue: (messages: UIMessage[]) => Promise<boolean>;
   storeMessageHistory: (messages: UIMessage[], isStreaming?: boolean) => Promise<void>;
   importChat: (description: string, messages: UIMessage[]) => Promise<void>;
   exportChat: () => void;
@@ -169,6 +172,7 @@ export const ChatImpl = memo(
     archivedMessages,
     restoredProject,
     chatChanged,
+    canContinue,
     storeMessageHistory,
     importChat,
     exportChat,
@@ -1069,12 +1073,17 @@ export const ChatImpl = memo(
       );
     };
 
-    const { ensureReady, append } = useChatSubmission(runtime, sendChatMessage, () => {
-      // The transport can read settings before React commits the mode change.
-      requestSettingsRef.current = { ...requestSettingsRef.current, chatMode: 'build', agentMode: true };
-      setChatMode('build');
-      setAgentMode(true);
-    });
+    const { ensureReady, append } = useChatSubmission(
+      runtime,
+      sendChatMessage,
+      () => {
+        // The transport can read settings before React commits the mode change.
+        requestSettingsRef.current = { ...requestSettingsRef.current, chatMode: 'build', agentMode: true };
+        setChatMode('build');
+        setAgentMode(true);
+      },
+      import.meta.env.BOLT_NIMI ? () => canContinue(messagesRef.current) : undefined,
+    );
 
     const sendMessage = async (_event: React.UIEvent, messageInput?: string): Promise<boolean> => {
       const messageContent = messageInput || input;

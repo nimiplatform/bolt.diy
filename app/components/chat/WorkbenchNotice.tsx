@@ -1,10 +1,22 @@
 const webApp = 'https://bolt-diy.nimi.xyz/';
 
-export function WorkbenchNotice({ status, zh }: { status: 'starting' | 'blocked' | 'failed'; zh?: boolean }) {
-  if (status === 'starting') {
+export function WorkbenchNotice({
+  status,
+  zh,
+}: {
+  status: 'loading' | 'starting' | 'blocked' | 'failed';
+  zh?: boolean;
+}) {
+  if (status === 'loading' || status === 'starting') {
     return (
       <p role="status" className="px-3 py-2 text-sm text-bolt-elements-textSecondary">
-        {zh ? '工作台正在启动，可以先讨论代码。' : 'Starting the workbench. You can discuss code now.'}
+        {status === 'loading'
+          ? zh
+            ? '正在打开对话…'
+            : 'Opening your conversation…'
+          : zh
+            ? '工作台正在启动，可以先讨论代码。'
+            : 'Starting the workbench. You can discuss code now.'}
       </p>
     );
   }

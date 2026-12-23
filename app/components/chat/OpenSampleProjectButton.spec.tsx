@@ -52,10 +52,15 @@ describe('Opening a project in Nimi', () => {
     const importChat = vi.fn();
     const open = vi.spyOn(window, 'open');
 
-    const view = render(
+    const view = render(<BaseChat />);
+    expect(view.getByRole('textbox')).toBeDisabled();
+    expect(view.getByRole('status')).toHaveTextContent('Opening your conversation');
+    view.rerender(
       <BaseChat input="private draft" handleInputChange={vi.fn()} chatMode="discuss" importChat={importChat} />,
     );
 
+    expect(view.getByRole('textbox')).toBeEnabled();
+    expect(view.getByRole('status')).toHaveTextContent('You can discuss code now');
     expect(boot).toHaveBeenCalledTimes(1);
     expect(view.queryByRole('button', { name: 'Open Sample' })).toBeNull();
     expect(view.getByRole('combobox', { name: 'Chat mode' })).toBeDisabled();
@@ -97,7 +102,7 @@ describe('Opening a project in Nimi', () => {
     await expect(webcontainer).rejects.toThrow('timed out');
     pending.resolve({} as WebContainer);
 
-    const next = render(<BaseChat chatMode="discuss" importChat={importChat} />);
+    const next = render(<BaseChat chatMode="discuss" handleInputChange={vi.fn()} importChat={importChat} />);
     expect(next.getByRole('status')).toHaveTextContent('The workbench could not start');
     expect(next.queryByRole('button', { name: 'Open Sample' })).toBeNull();
     expect(workbenchStatus.get()).toBe('failed');

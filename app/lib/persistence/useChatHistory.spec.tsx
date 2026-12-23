@@ -3,7 +3,7 @@ import type { UIMessage } from 'ai';
 import { atom } from 'nanostores';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getCachedMessages, getCachedSnapshot, invalidateChatCache } from './chatCache';
-import { createChatWithNextId } from './db';
+import { createChatWithNextId, getSnapshot } from './db';
 import { getMessageText } from './messageMigration';
 import { workbenchStatus } from '~/lib/webcontainer/startup';
 
@@ -29,7 +29,7 @@ vi.mock('~/lib/stores/workbench', () => ({
   workbenchStore: {
     resetWorkbench,
     waitForExecutionQueue,
-    files: { get: () => ({}), set: setFiles },
+    files: { get: () => setFiles.mock.calls.at(-1)?.[0] ?? {}, set: setFiles },
     projectGeneration: atom(0),
     firstArtifact: undefined,
   },
@@ -45,6 +45,7 @@ vi.mock('./db', () => ({
   createChatWithNextId: vi.fn(async () => ({ id: '3' })),
   setMessages,
   setSnapshot,
+  getSnapshot: vi.fn(async () => undefined),
   duplicateChat: vi.fn(async () => 'dupe'),
   createChatFromMessages: vi.fn(async () => 'imported'),
   getMessagesByIdRaw: vi.fn(async () => undefined),
@@ -128,6 +129,7 @@ describe('useChatHistory chat switching', () => {
     waitForExecutionQueue.mockClear();
     setMessages.mockClear();
     setSnapshot.mockClear();
+    vi.mocked(getSnapshot).mockReset();
     mkdir.mockClear();
     writeFile.mockClear();
     setFiles.mockClear();
@@ -182,16 +184,19 @@ describe('useChatHistory chat switching', () => {
     workbenchStatus.set('blocked');
 
     try {
-      vi.mocked(getCachedSnapshot).mockResolvedValueOnce({
+      const snapshot = {
         chatIndex: 'chat-a-assistant',
-        files: { '/home/project/app.js': { type: 'file', content: 'saved edit', isBinary: false } },
-      });
+        files: { '/home/project/app.js': { type: 'file' as const, content: 'saved edit', isBinary: false } },
+      };
+      vi.mocked(getCachedSnapshot).mockResolvedValueOnce(snapshot);
+      vi.mocked(getSnapshot).mockResolvedValue(snapshot);
 
       const useChatHistory = await importHook();
       const { result } = renderHook(() => useChatHistory());
       await waitFor(() => expect(result.current.ready).toBe(true));
       expect(result.current.archivedMessages.map(getMessageText)).toEqual(['hi', 'hello']);
       expect(result.current.initialMessages).toEqual([]);
+      expect(await result.current.canContinue([])).toBe(true);
       expect(writeFile).not.toHaveBeenCalled();
       expect(setFiles).not.toHaveBeenCalled();
 
@@ -209,6 +214,98 @@ describe('useChatHistory chat switching', () => {
         undefined,
         undefined,
       ]);
+      expect(setSnapshot).not.toHaveBeenCalled();
+    } finally {
+      workbenchStatus.set('starting');
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each(['rewind', 'stale'])(
+    'protects saved files against a blocked %s and restores them on reopening',
+    async (path) => {
+      vi.stubEnv('BOLT_NIMI', 'true');
+      workbenchStatus.set('blocked');
+      routeSearch = path === 'rewind' ? 'rewindTo=chat-a-user' : '';
+
+      const files = { '/home/project/saved.txt': { type: 'file' as const, content: 'saved edit', isBinary: false } };
+      const snapshot = { chatIndex: 'chat-a-assistant', files };
+      const latest = path === 'stale' ? { chatIndex: 'other-window', files } : snapshot;
+      vi.mocked(getCachedSnapshot).mockResolvedValueOnce(snapshot).mockResolvedValueOnce(latest);
+      vi.mocked(getSnapshot).mockResolvedValue(latest);
+
+      try {
+        const useChatHistory = await importHook();
+        const view = renderHook(() => useChatHistory());
+        await waitFor(() => expect(view.result.current.ready).toBe(true));
+
+        const { initialMessages, canContinue, storeMessageHistory } = view.result.current;
+
+        if (path === 'stale') {
+          vi.mocked(getSnapshot).mockResolvedValueOnce(snapshot);
+          expect(await canContinue(initialMessages)).toBe(true);
+        }
+
+        expect(await canContinue(initialMessages)).toBe(false);
+
+        // The same protection is needed if another window saved while a reply was streaming.
+        const turn: UIMessage[] = [
+          ...initialMessages,
+          { id: 'next', role: 'user', parts: [{ type: 'text', text: 'Explain this' }] },
+        ];
+        await expect(storeMessageHistory(turn, true)).rejects.toThrow('latest saved project');
+        await expect(storeMessageHistory(turn)).rejects.toThrow('latest saved project');
+        expect(setMessages).not.toHaveBeenCalled();
+        expect(setSnapshot).not.toHaveBeenCalled();
+        expect(invalidateChatCache).toHaveBeenCalledWith('chat-a');
+        view.unmount();
+
+        routeSearch = '';
+        workbenchStatus.set('ready');
+        vi.mocked(getCachedMessages).mockResolvedValueOnce({
+          id: '1',
+          urlId: 'chat-a',
+          messages: [{ id: latest.chatIndex, role: 'assistant', parts: [{ type: 'text', text: 'Saved' }] }],
+          description: 'Saved project',
+          timestamp: '2026-12-24T00:00:00.000Z',
+        });
+
+        const reopened = renderHook(() => useChatHistory());
+        await waitFor(() => expect(reopened.result.current.ready).toBe(true));
+        expect(writeFile).toHaveBeenCalledWith('saved.txt', 'saved edit', { encoding: 'utf8' });
+        expect(setFiles).toHaveBeenCalledWith(files);
+        await act(() =>
+          reopened.result.current.storeMessageHistory([
+            ...reopened.result.current.initialMessages,
+            { id: 'resumed', role: 'user', parts: [{ type: 'text', text: 'Continue' }] },
+          ]),
+        );
+        expect(setSnapshot).toHaveBeenCalledWith({}, '1', expect.objectContaining({ chatIndex: 'resumed', files }));
+      } finally {
+        workbenchStatus.set('starting');
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
+  it('allows a rewind when there are no saved files to lose', async () => {
+    vi.stubEnv('BOLT_NIMI', 'true');
+    workbenchStatus.set('failed');
+    routeSearch = 'rewindTo=chat-a-user';
+    vi.mocked(getSnapshot).mockResolvedValue({ chatIndex: 'chat-a-assistant', files: {} });
+
+    try {
+      const useChatHistory = await importHook();
+      const { result } = renderHook(() => useChatHistory());
+      await waitFor(() => expect(result.current.ready).toBe(true));
+      expect(await result.current.canContinue(result.current.initialMessages)).toBe(true);
+      await act(() =>
+        result.current.storeMessageHistory([
+          ...result.current.initialMessages,
+          { id: 'new', role: 'user', parts: [{ type: 'text', text: 'New direction' }] },
+        ]),
+      );
+      expect(setMessages).toHaveBeenCalledTimes(1);
       expect(setSnapshot).not.toHaveBeenCalled();
     } finally {
       workbenchStatus.set('starting');

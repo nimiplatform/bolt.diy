@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
 import { useChatSubmission } from './useChatSubmission';
@@ -109,6 +109,21 @@ describe('Markdown quick actions', () => {
     fireEvent.click(view.getByRole('button', { name: 'Implement' }));
     expect(changeMode).toHaveBeenCalledWith('build');
     expect(send.mock.calls[0][0].parts[0].text).toMatch(/^\[Model: stored\]\n\n\[Provider: .*\]\n\nApply this$/);
+  });
+
+  it('stops the composer and quick actions before sending a conflicting conversation', async () => {
+    const send = vi.fn();
+    const build = vi.fn();
+    const check = vi.fn(async () => false);
+
+    const { result } = renderHook(() =>
+      useChatSubmission({ connected: true, state: 'ready', zh: false, openCenter: vi.fn() }, send, build, check),
+    );
+    expect(await result.current.ensureReady()).toBe(false);
+    await result.current.append({ id: 'next', role: 'user', parts: [{ type: 'text', text: 'Explain' }] });
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
   });
 
   it('gates quick actions on demand via async requireAiAccess without switching mode on cancel', async () => {

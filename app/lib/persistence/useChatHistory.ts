@@ -9,6 +9,7 @@ import { createChatSaveQueue } from './chatSaveQueue';
 import {
   getMessagesByIdRaw,
   getMessagesByUrlIdRaw,
+  getSnapshot,
   openDatabase,
   setMessages,
   duplicateChat,
@@ -691,12 +692,55 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
     });
   }, []);
 
+  /*
+   * A rewind or another writer can move the saved project beyond this window's transcript.
+   * Read storage directly. The hover cache describes the conversation as it was when opened.
+   */
+  const requireSavedProjectMessage = async (database: IDBDatabase, id: string, messages: UIMessage[]) => {
+    const snapshot = await getSnapshot(database, id);
+
+    if (
+      snapshot &&
+      Object.keys(snapshot.files).length > 0 &&
+      !messages.some((message) => message.id === snapshot.chatIndex)
+    ) {
+      invalidateChatCache(id);
+
+      if (chatUrlIdRef.current) {
+        invalidateChatCache(chatUrlIdRef.current);
+      }
+
+      throw new Error(
+        'This version of the chat does not include the latest saved project. Copy your text, then reopen the chat or use Fork chat to continue separately.',
+      );
+    }
+  };
+
   return {
     ready,
     initialMessages,
     archivedMessages,
     restoredProject,
     chatChanged,
+    canContinue: async (messages: UIMessage[]) => {
+      const id = chatId.get();
+
+      if (!isNimiMode() || workbenchStatus.get() === 'ready' || !activeDb || !id) {
+        return true;
+      }
+
+      const generation = messageHistoryGenerationRef.current;
+
+      try {
+        await requireSavedProjectMessage(activeDb, id, [...archivedMessages, ...messages]);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Could not check the saved project.');
+
+        return false;
+      }
+
+      return generation === messageHistoryGenerationRef.current && chatId.get() === id;
+    },
     updateChatMestaData: async (metadata: IChatMetadata) => {
       const id = chatId.get();
 
@@ -813,10 +857,21 @@ export function useChatHistory({ loadHistory = true }: { loadHistory?: boolean }
         }
 
         if (!createdChat || !ownsChatCreation) {
+          const transcript = [...archivedMessages, ...messages];
+
+          // The saved project can change while a response is streaming, after the check at send time.
+          if (isNimiMode() && workbenchStatus.get() !== 'ready') {
+            await requireSavedProjectMessage(activeDb, finalChatId, transcript);
+
+            if (messageHistoryGeneration !== messageHistoryGenerationRef.current) {
+              return;
+            }
+          }
+
           await setMessages(
             activeDb,
             finalChatId,
-            [...archivedMessages, ...messages],
+            transcript,
             persistedUrlId,
             description.get(),
             undefined,
